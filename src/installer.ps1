@@ -141,6 +141,8 @@ try {
     [IO.File]::WriteAllText((Join-Path $Dest 'ft8.html'), $Ft8Html, (New-Object Text.UTF8Encoding($false)))
     [IO.File]::WriteAllText((Join-Path $Dest 'cw.js'), $CwJs, (New-Object Text.UTF8Encoding($false)))
     [IO.File]::WriteAllText((Join-Path $Dest 'cw.html'), $CwHtml, (New-Object Text.UTF8Encoding($false)))
+    [IO.File]::WriteAllText((Join-Path $Dest 'rtty.js'), $RttyJs, (New-Object Text.UTF8Encoding($false)))
+    [IO.File]::WriteAllText((Join-Path $Dest 'rtty.html'), $RttyHtml, (New-Object Text.UTF8Encoding($false)))
     [IO.File]::WriteAllText((Join-Path $Dest 'fax.js'), $FaxJs, (New-Object Text.UTF8Encoding($false)))
     [IO.File]::WriteAllText((Join-Path $Dest 'fax.html'), $FaxHtml, (New-Object Text.UTF8Encoding($false)))
     $lameOk = $false

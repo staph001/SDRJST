@@ -43,6 +43,7 @@
     sstv: { on: false, target: 16000, fac: 0, rate: 0, acc: 0, cnt: 0, buf: new Int16Array(1600), n: 0 },
     ft8:  { on: false, target: 12000, fac: 0, rate: 0, acc: 0, cnt: 0, buf: new Int16Array(1600), n: 0 },
     cw:   { on: false, target: 8000,  fac: 0, rate: 0, acc: 0, cnt: 0, buf: new Int16Array(1600), n: 0 },
+    rtty: { on: false, target: 8000,  fac: 0, rate: 0, acc: 0, cnt: 0, buf: new Int16Array(1600), n: 0 },
     fax:  { on: false, target: 12000, fac: 0, rate: 0, acc: 0, cnt: 0, buf: new Int16Array(1600), n: 0 }
   };
 
