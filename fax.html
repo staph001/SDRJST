@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Weerfax</title>
+<style>
+  :root { --bg:#1c1f26; --panel:#282d38; --text:#dcdcdc; --dim:#8c92a0; --accent:#1e6ec8; --title:#96beff; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:13px "Segoe UI", sans-serif; }
+  body { display:flex; flex-direction:column; }
+  .bar { display:flex; flex-wrap:wrap; gap:7px; align-items:center; padding:7px 10px; background:var(--panel); }
+  .bar h1 { font-size:15px; margin:0 8px 0 0; color:var(--title); }
+  button, select { font:inherit; color:#fff; background:#373c48; border:1px solid #50566a; border-radius:3px; padding:4px 10px; cursor:pointer; }
+  button:hover { background:#454b59; }
+  button.primary { background:var(--accent); border-color:var(--accent); }
+  button.tune { padding:3px 7px; font-size:12px; }
+  label { display:flex; align-items:center; gap:4px; cursor:pointer; }
+  #status { font-weight:600; }
+  #main { flex:1; display:flex; min-height:0; }
+  #view { flex:1; overflow-y:auto; padding:10px; background:#15171c; min-width:0; }
+  #cv { width:100%; display:block; background:#fff; image-rendering:auto; }
+  #side { width:190px; overflow-y:auto; padding:8px; background:#20242c; }
+  #side h2 { font-size:12px; color:var(--title); margin:4px 0 6px; }
+  .thumb { width:100%; margin-bottom:8px; cursor:pointer; border:2px solid transparent; display:block; background:#fff; }
+  .thumb:hover { border-color:var(--accent); }
+  .cap { font-size:11px; color:var(--dim); margin:-6px 0 8px; }
+  .foot { padding:5px 10px; background:var(--panel); color:var(--dim); font-size:12px; }
+  input[type=range] { width:150px; }
+</style>
+</head>
+<body>
+  <div class="bar"><h1>Weerfax (HF-FAX)</h1><span id="status">Wachten op een weerfax-uitzending (starttoon)...</span></div>
+  <div class="bar" id="tunebar"><span style="color:var(--dim)">Afstemmen (USB, 1,9 kHz onder de zendfrequentie):</span></div>
+  <div class="bar">
+    <select id="lpm" title="Lijnen per minuut"><option value="120">120 LPM</option><option value="90">90 LPM</option><option value="60">60 LPM</option></select>
+    <label title="Begint vanzelf bij de starttoon van de zender"><input type="checkbox" id="auto" checked> automatisch starten</label>
+    <button id="bStart">Handmatig starten</button>
+    <button id="bStop">Stop</button>
+    <button id="bSave" class="primary">Kaart opslaan...</button>
+    <label title="Elke complete kaart automatisch opslaan in de gekozen map"><input type="checkbox" id="autosave"> automatisch opslaan</label>
+    <button id="bPick" title="Kies de map waarin kaarten worden opgeslagen">Map kiezen...</button>
+    <button id="bDir">Map openen</button>
+    <span id="dirlbl" style="color:var(--dim);font-size:12px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+    <span style="width:12px"></span>
+    <span style="color:var(--dim)">Scheefstand</span><input type="range" id="slant" min="-600" max="600" value="0"><span id="slantv" style="width:60px">0 ppm</span>
+    <span style="color:var(--dim)">Verschuiven</span><input type="range" id="shift" min="-600" max="600" value="0">
+    <button id="bRedraw" title="Kaart opnieuw tekenen met de ingestelde scheefstand en verschuiving">Opnieuw tekenen</button>
+  </div>
+  <div id="main">
+    <div id="view"><canvas id="cv" width="1200" height="40"></canvas></div>
+    <div id="side"><h2>Laatst ontvangen</h2><div id="gallery"></div></div>
+  </div>
+  <div class="foot">Weerkaarten worden uitgezonden volgens een vast schema (zie de websites van DWD en de Met Office). Een kaart duurt ongeveer 10 tot 20 minuten. Start, uitlijning en scheefstand gaan automatisch; met de schuifjes kun je bijstellen.</div>
+
+<script src="fax.js"></script>
+<script>
+(function () {
+  'use strict';
+  var dec = new FaxDecoder(), host = window.chrome && window.chrome.webview;
+  var cv = document.getElementById('cv'), ctx = cv.getContext('2d'), view = document.getElementById('view');
+  var off = document.createElement('canvas'); off.width = 1200; off.height = 4000;
+  var octx = off.getContext('2d'), rows = 0, startTime = '', history = [];
+  function post(m) { if (host) host.postMessage(m); }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function stamp() { var d = new Date(); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()) + '_' + pad(d.getUTCHours()) + pad(d.getUTCMinutes()) + 'UTC'; }
+  var status = document.getElementById('status');
+
+  [['DWD Pinneberg', 3855], ['DWD Pinneberg', 7880], ['DWD Pinneberg', 13882.5], ['Northwood', 2618.5], ['Northwood', 4610], ['Northwood', 8040], ['Northwood', 11086.5]].forEach(function (s) {
+    var b = document.createElement('button'); b.className = 'tune'; b.textContent = s[0] + ' ' + String(s[1]).replace('.', ',');
+    b.title = 'Kiesfrequentie ' + (s[1] - 1.9).toFixed(1).replace('.', ',') + ' kHz USB';
+    b.onclick = function () { post('tune:' + (s[1] - 1.9).toFixed(1) + ':usb'); };
+    document.getElementById('tunebar').appendChild(b);
+  });
+
+  function show() {
+    var h = Math.max(40, rows);
+    if (cv.height !== h) { cv.height = h; }
+    ctx.drawImage(off, 0, 0, 1200, h, 0, 0, 1200, h);
+  }
+  dec.onStatus = function (t) { status.textContent = t; };
+  dec.onStart = function () {
+    rows = 0; startTime = stamp();
+    octx.fillStyle = '#fff'; octx.fillRect(0, 0, 1200, 4000); show();
+  };
+  var pending = false;
+  dec.onRow = function (y, row) {
+    if (y >= 4000) return;
+    octx.putImageData(new ImageData(row, 1200, 1), 0, y);
+    rows = Math.max(rows, y + 1);
+    if (!pending) {
+      pending = true;
+      setTimeout(function () {
+        pending = false;
+        var atEnd = view.scrollTop + view.clientHeight >= view.scrollHeight - 40;
+        show();
+        if (atEnd) view.scrollTop = view.scrollHeight;
+      }, 200);
+    }
+  };
+  function cropUrl() {
+    var c = document.createElement('canvas'); c.width = 1200; c.height = Math.max(1, rows);
+    c.getContext('2d').drawImage(off, 0, 0, 1200, rows, 0, 0, 1200, rows);
+    return c.toDataURL('image/png');
+  }
+  dec.onDone = function (complete, n) {
+    if (n < 30) return;
+    var name = 'Weerfax_' + startTime + (complete ? '' : '_deels'), url = cropUrl();
+    history.unshift({ name: name, url: url, rows: n });
+    if (history.length > 8) history.pop();
+    var g = document.getElementById('gallery'); g.innerHTML = '';
+    history.forEach(function (h) {
+      var im = document.createElement('img'); im.src = h.url; im.className = 'thumb'; im.title = h.name;
+      im.onclick = function () { var i2 = new Image(); i2.onload = function () { rows = i2.height; octx.drawImage(i2, 0, 0); show(); }; i2.src = h.url; };
+      var c = document.createElement('div'); c.className = 'cap'; c.textContent = h.name.replace('Weerfax_', '').replace(/_/g, ' ');
+      g.appendChild(im); g.appendChild(c);
+    });
+    if (complete && document.getElementById('autosave').checked) post('autosave:' + name + '|' + url);
+  };
+
+  document.getElementById('lpm').onchange = function () { dec.lpm = +this.value; };
+  document.getElementById('auto').onchange = function () { dec.autoStart = this.checked; };
+  document.getElementById('bStart').onclick = function () { if (!dec.fs) { status.textContent = 'Nog geen geluid ontvangen. Zet de ontvanger aan.'; return; } dec.manualStart(); };
+  document.getElementById('bStop').onclick = function () { dec.stop(); };
+  document.getElementById('bSave').onclick = function () { post('save:Weerfax_' + (startTime || stamp()) + '|' + cropUrl()); };
+  document.getElementById('bDir').onclick = function () { post('opendir'); };
+  document.getElementById('bPick').onclick = function () { post('choosedir'); };
+  try { document.getElementById('autosave').checked = localStorage.getItem('faxAuto') === '1'; } catch (e) { }
+  document.getElementById('autosave').onchange = function () { try { localStorage.setItem('faxAuto', this.checked ? '1' : '0'); } catch (e) { } };
+  document.getElementById('slant').oninput = function () { dec.slantPpm = +this.value; document.getElementById('slantv').textContent = this.value + ' ppm'; };
+  document.getElementById('shift').oninput = function () { dec.shiftPx = +this.value; };
+  document.getElementById('bRedraw').onclick = function () { dec.redraw(); show(); };
+
+  if (host) host.addEventListener('message', function (ev) {
+    var m = ev.data;
+    if (typeof m !== 'string') return;
+    if (m.indexOf('fax:') === 0) {
+      var p = m.indexOf(':', 4), fs = +m.substring(4, p), bin = atob(m.substring(p + 1));
+      var n = bin.length >> 1, x = new Float32Array(n);
+      for (var i = 0; i < n; i++) { var v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8); if (v > 32767) v -= 65536; x[i] = v / 32768; }
+      dec.process(x, fs);
+    } else if (m.indexOf('autosaved:') === 0) {
+      status.textContent = 'Automatisch opgeslagen: ' + m.substring(m.indexOf('|') + 1);
+    } else if (m.indexOf('saved:') === 0) {
+      status.textContent = 'Opgeslagen: ' + m.substring(6);
+    } else if (m.indexOf('dir:') === 0) {
+      var dl = document.getElementById('dirlbl'); dl.textContent = 'Map: ' + m.substring(4); dl.title = m.substring(4);
+    } else if (m.indexOf('info:') === 0) {
+      status.textContent = m.substring(5);
+    }
+  });
+})();
+</script>
+</body>
+</html>

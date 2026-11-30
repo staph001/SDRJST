@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>FT8 / FT4</title>
+<style>
+  :root { --bg:#1c1f26; --panel:#282d38; --text:#dcdcdc; --dim:#8c92a0; --accent:#1e6ec8; --title:#96beff; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:13px "Segoe UI", sans-serif; }
+  body { display:flex; flex-direction:column; }
+  .bar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:7px 10px; background:var(--panel); }
+  .bar h1 { font-size:15px; margin:0 8px 0 0; color:var(--title); }
+  button { font:inherit; color:#fff; background:#373c48; border:1px solid #50566a; border-radius:3px; padding:4px 10px; cursor:pointer; }
+  button:hover { background:#454b59; }
+  button.on { background:var(--accent); border-color:var(--accent); }
+  button.tune { padding:3px 7px; font-size:12px; }
+  #prog { width:180px; height:8px; background:#111; border:1px solid #444; position:relative; }
+  #progbar { position:absolute; left:0; top:0; bottom:0; background:#50ff78; width:0; }
+  #wf { display:block; width:100%; height:150px; background:#000; image-rendering:auto; }
+  #scale { display:block; width:100%; height:16px; background:#111; }
+  #tblwrap { flex:1; overflow-y:auto; min-height:0; }
+  table { border-collapse:collapse; width:100%; font:13px Consolas, monospace; }
+  th { position:sticky; top:0; background:var(--panel); color:var(--title); text-align:left; padding:4px 8px; font-weight:600; }
+  td { padding:2px 8px; white-space:nowrap; }
+  tr.d:hover { background:#2c3545; cursor:pointer; }
+  tr.cq td.msg { color:#7dff9a; }
+  tr.end td.msg { color:#9aa3b5; }
+  tr.sep td { color:#5d6577; font-size:11px; padding-top:6px; border-top:1px solid #333a48; }
+  td.num { text-align:right; }
+  .foot { padding:5px 10px; background:var(--panel); color:var(--dim); font-size:12px; }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <h1>FT8 / FT4</h1>
+    <button id="bFT8" class="on">FT8</button>
+    <button id="bFT4">FT4</button>
+    <span style="width:10px"></span>
+    <span id="status">Wachten op geluid van de ontvanger...</span>
+    <span style="flex:1"></span>
+    <span style="color:var(--dim)">periode</span><div id="prog"><div id="progbar"></div></div>
+    <span id="clock" style="font-family:Consolas;color:var(--dim)"></span>
+  </div>
+  <div class="bar" id="tunebar"></div>
+  <canvas id="wf" width="960" height="150" title="Audio-waterval 0-3000 Hz"></canvas>
+  <canvas id="scale" width="960" height="16"></canvas>
+  <div class="bar">
+    <button id="bClear">Lijst wissen</button>
+    <button id="bSave">Opslaan als tekst...</button>
+    <label style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="onlyCq"> alleen CQ tonen</label>
+    <span style="flex:1"></span>
+    <span style="color:var(--dim)">Dubbelklik op een regel om het station in het logboek te zetten.</span>
+  </div>
+  <div id="tblwrap">
+    <table><thead><tr><th>UTC</th><th class="num">dB</th><th class="num">DT</th><th class="num">Freq</th><th>Bericht</th></tr></thead><tbody id="tb"></tbody></table>
+  </div>
+  <div class="foot" id="foot">Stem af in USB op een FT8/FT4-frequentie. De pc-klok moet op de seconde nauwkeurig staan (Windows: Instellingen &gt; Tijd &gt; Nu synchroniseren). De vertraging van de WebSDR wordt automatisch opgevangen.</div>
+
+<script src="ftx.js"></script>
+<script>
+(function () {
+  'use strict';
+  var FS = 12000, RING = FS * 70;
+  var ring = new Float32Array(RING), total = 0;
+  var ests = [];                 // schattingen van tijd(sample 0) in s
+  var mode = 'FT8', dec = new Ftx.FtxDecoder('FT8'), nextSlot = 0, busy = false;
+  var host = window.chrome && window.chrome.webview;
+  var tb = document.getElementById('tb'), statusEl = document.getElementById('status');
+  var allLines = [];             // voor opslaan
+  var FREQS = {
+    FT8: [[1840, '160m'], [3573, '80m'], [5357, '60m'], [7074, '40m'], [10136, '30m'], [14074, '20m'], [18100, '17m'], [21074, '15m'], [24915, '12m'], [28074, '10m']],
+    FT4: [[3575.5, '80m'], [7047.5, '40m'], [10140, '30m'], [14080, '20m'], [18104, '17m'], [21140, '15m'], [24919, '12m'], [28180, '10m']]
+  };
+
+  function post(m) { if (host) host.postMessage(m); }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function utc(sec) { var d = new Date(sec * 1000); return pad(d.getUTCHours()) + pad(d.getUTCMinutes()) + pad(d.getUTCSeconds()); }
+  function t0() { var m = Infinity; for (var i = 0; i < ests.length; i++) if (ests[i] < m) m = ests[i]; return m; }
+  function slotLen() { return Ftx.MODES[mode].slot; }
+  function windowSpan() { return mode === 'FT8' ? [-0.5, 17.5] : [-0.5, 9.5]; }
+
+  function buildTune() {
+    var bar = document.getElementById('tunebar');
+    bar.innerHTML = '<span style="color:var(--dim)">Afstemmen (USB):</span>';
+    FREQS[mode].forEach(function (f) {
+      var b = document.createElement('button'); b.className = 'tune';
+      b.textContent = f[1] + ' ' + f[0];
+      b.onclick = function () { post('tune:' + f[0] + ':usb'); };
+      bar.appendChild(b);
+    });
+  }
+  function setMode(m) {
+    mode = m; dec = new Ftx.FtxDecoder(m);
+    document.getElementById('bFT8').className = m === 'FT8' ? 'on' : '';
+    document.getElementById('bFT4').className = m === 'FT4' ? 'on' : '';
+    nextSlot = 0; buildTune();
+    statusEl.textContent = m + ' gekozen. Wachten op de volgende periode...';
+  }
+  document.getElementById('bFT8').onclick = function () { setMode('FT8'); };
+  document.getElementById('bFT4').onclick = function () { setMode('FT4'); };
+  buildTune();
+
+  // ---------------------------------------------------------------- audio binnenkomst
+  var wfAcc = new Float32Array(1920), wfN = 0;
+  function addSamples(x) {
+    for (var i = 0; i < x.length; i++) {
+      ring[total % RING] = x[i]; total++;
+      wfAcc[wfN++] = x[i];
+      if (wfN === 1920) { drawWfRow(wfAcc); wfN = 0; }
+    }
+    ests.push(Date.now() / 1000 - total / FS);
+    if (ests.length > 150) ests.shift();
+  }
+  var resampPos = 0, resampPrev = 0;
+  function resample(x, fs) {   // lineaire interpolatie naar 12 kHz (alleen nodig bij 44,1 kHz-audio)
+    if (fs === FS) return x;
+    var out = [], step = fs / FS;
+    while (Math.floor(resampPos) + 1 < x.length) {
+      var i = Math.floor(resampPos), fr = resampPos - i;
+      var a = i < 0 ? resampPrev : x[i], b = x[i + 1];
+      out.push(a + (b - a) * fr);
+      resampPos += step;
+    }
+    resampPos -= x.length;
+    resampPrev = x[x.length - 1];
+    return Float32Array.from(out);
+  }
+
+  if (host) host.addEventListener('message', function (ev) {
+    var m = ev.data;
+    if (typeof m !== 'string') return;
+    if (m.indexOf('ft8:') === 0) {
+      var p = m.indexOf(':', 4), fs = +m.substring(4, p), bin = atob(m.substring(p + 1));
+      var n = bin.length >> 1, x = new Float32Array(n);
+      for (var i = 0; i < n; i++) { var v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8); if (v > 32767) v -= 65536; x[i] = v / 32768; }
+      addSamples(resample(x, fs));
+    } else if (m.indexOf('info:') === 0) {
+      statusEl.textContent = m.substring(5);
+    }
+  });
+
+  // ---------------------------------------------------------------- waterval
+  var wf = document.getElementById('wf'), wctx = wf.getContext('2d');
+  var re = new Float64Array(3840), im = new Float64Array(3840), wfRow = wctx.createImageData(960, 1);
+  function color(v) {   // 0..1 -> zwart-blauw-geel-wit
+    var r = Math.min(255, Math.max(0, 255 * (v * 3 - 1.4))), g = Math.min(255, Math.max(0, 255 * (v * 2.2 - 0.9))), b = Math.min(255, Math.max(0, 255 * (v < 0.5 ? v * 2.2 : 1.6 - v * 1.2)));
+    return [r, g, b];
+  }
+  var wfAvg = -60;
+  function drawWfRow(x) {
+    re.fill(0); im.fill(0);
+    for (var i = 0; i < 1920; i++) re[i] = x[i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / 1919));
+    var X = Ftx.fft(re, im), dB = new Float32Array(960), sum = 0;
+    for (var k = 0; k < 960; k++) { var a = X[0][k], c = X[1][k]; dB[k] = 10 * Math.log10(a * a + c * c + 1e-12); sum += dB[k]; }
+    wfAvg = wfAvg * 0.95 + (sum / 960) * 0.05;
+    for (k = 0; k < 960; k++) {
+      var v = (dB[k] - wfAvg + 3) / 25; v = v < 0 ? 0 : (v > 1 ? 1 : v);
+      var col = color(v); wfRow.data[4 * k] = col[0]; wfRow.data[4 * k + 1] = col[1]; wfRow.data[4 * k + 2] = col[2]; wfRow.data[4 * k + 3] = 255;
+    }
+    wctx.drawImage(wf, 0, 0, 960, 149, 0, 1, 960, 149);
+    wctx.putImageData(wfRow, 0, 0);
+  }
+  (function scale() {
+    var s = document.getElementById('scale').getContext('2d');
+    s.fillStyle = '#111'; s.fillRect(0, 0, 960, 16); s.fillStyle = '#8c92a0'; s.font = '10px Segoe UI';
+    for (var f = 0; f <= 3000; f += 250) { var x = f / 3.125; s.fillRect(x, 0, 1, f % 500 ? 3 : 6); if (f % 500 === 0 && f < 3000) s.fillText(f + ' Hz', x + 2, 14); }
+  })();
+  function markWf(freq, text) {
+    wctx.fillStyle = 'rgba(0,0,0,0.6)'; var x = freq / 3.125;
+    wctx.font = '11px Consolas'; var w = wctx.measureText(text).width + 6;
+    wctx.fillRect(x, 2, w, 14); wctx.fillStyle = '#ffd84a'; wctx.fillText(text, x + 3, 13);
+  }
+
+  // ---------------------------------------------------------------- decoderen per periode
+  function callOf(text) {
+    var w = text.split(' ');
+    if (w[0] === 'CQ') {
+      var i = 1;
+      if (w.length > 3 && (/^[A-Z]{1,4}$/.test(w[1]) || /^[0-9]{3}$/.test(w[1]))) i = 2;
+      return (w[i] || '').replace(/[<>]/g, '');
+    }
+    return (w[1] || '').replace(/[<>]/g, '').replace(/;$/, '');
+  }
+  function addRows(slotStart, res) {
+    var sep = document.createElement('tr'); sep.className = 'sep';
+    sep.innerHTML = '<td colspan="5">\u2500\u2500 ' + mode + ' ' + utc(slotStart).replace(/(..)(..)(..)/, '$1:$2:$3') + ' UTC \u2500\u2500  ' + res.length + ' bericht(en)</td>';
+    var frag = document.createDocumentFragment();
+    frag.appendChild(sep);
+    var onlyCq = document.getElementById('onlyCq').checked;
+    res.forEach(function (r) {
+      var line = utc(slotStart) + ' ' + (r.snr >= 0 ? '+' : '') + r.snr + ' ' + r.dt.toFixed(1) + ' ' + Math.round(r.freq) + ' ~ ' + r.text + '  (' + mode + ')';
+      allLines.push(line);
+      var tr = document.createElement('tr'); tr.className = 'd';
+      if (/^CQ /.test(r.text)) tr.className += ' cq';
+      else if (/ (RR73|73|RRR)$/.test(r.text)) tr.className += ' end';
+      if (onlyCq && !/^CQ /.test(r.text)) tr.style.display = 'none';
+      tr.innerHTML = '<td>' + utc(slotStart) + '</td><td class="num">' + (r.snr >= 0 ? '+' : '') + r.snr + '</td><td class="num">' + r.dt.toFixed(1) +
+                     '</td><td class="num">' + Math.round(r.freq) + '</td><td class="msg"></td>';
+      tr.lastChild.textContent = r.text;
+      tr.ondblclick = function () {
+        post('log:' + Math.round(r.freq) + '|' + mode + '|' + callOf(r.text) + '|' + (r.snr >= 0 ? '+' : '') + r.snr + ' dB|' + mode + ': ' + r.text);
+      };
+      frag.appendChild(tr);
+      markWf(r.freq, callOf(r.text) || r.text);
+    });
+    tb.insertBefore(frag, tb.firstChild);
+    while (tb.rows.length > 600) tb.deleteRow(tb.rows.length - 1);
+  }
+  document.getElementById('onlyCq').onchange = function () {
+    var on = this.checked;
+    Array.prototype.forEach.call(tb.rows, function (tr) { if (tr.className.indexOf('d') === 0) tr.style.display = on && tr.className.indexOf('cq') < 0 ? 'none' : ''; });
+  };
+  document.getElementById('bClear').onclick = function () { tb.innerHTML = ''; allLines = []; };
+  document.getElementById('bSave').onclick = function () {
+    var d = new Date();
+    post('savetext:' + mode + '_decodes_' + d.getUTCFullYear() + pad(d.getUTCMonth() + 1) + pad(d.getUTCDate()) + '_' + utc(Date.now() / 1000) + 'UTC|' + allLines.join('\r\n'));
+  };
+
+  function tick() {
+    var now = Date.now() / 1000, L = slotLen();
+    var ph = (now % L) / L;
+    document.getElementById('progbar').style.width = (ph * 100) + '%';
+    document.getElementById('clock').textContent = utc(now).replace(/(..)(..)(..)/, '$1:$2:$3') + ' UTC';
+    if (busy || !total) return;
+    var T0 = t0(), span = windowSpan();
+    var firstAvail = T0 + Math.max(0, total - RING) / FS, lastAvail = T0 + total / FS;
+    if (!nextSlot) nextSlot = Math.ceil((firstAvail - span[0]) / L) * L;
+    if (nextSlot + span[0] < firstAvail) nextSlot = Math.ceil((firstAvail - span[0]) / L) * L;
+    if (lastAvail < nextSlot + span[1]) {
+      var wait = Math.ceil(nextSlot + span[1] - lastAvail);
+      statusEl.textContent = mode + ': ontvangen... volgende decodering over ' + wait + ' s';
+      return;
+    }
+    var slot = nextSlot; nextSlot += L;
+    var i0 = Math.round((slot + span[0] - T0) * FS), n = Math.round((span[1] - span[0]) * FS);
+    var x = new Float32Array(n);
+    for (var i = 0; i < n; i++) x[i] = ring[(i0 + i) % RING];
+    busy = true;
+    statusEl.textContent = mode + ': decoderen...';
+    setTimeout(function () {
+      var t = Date.now(), res = [];
+      try { res = dec.decode(x, span[0]); } catch (e) { statusEl.textContent = 'Fout: ' + e; }
+      busy = false;
+      addRows(slot, res);
+      var avgDt = 0; res.forEach(function (r) { avgDt += r.dt; }); avgDt = res.length ? avgDt / res.length : 0;
+      statusEl.textContent = mode + ' ' + utc(slot) + ': ' + res.length + ' bericht(en) gedecodeerd (' + (Date.now() - t) + ' ms)' +
+        (res.length > 2 && Math.abs(avgDt) > 3 ? '  -  let op: grote DT, controleer de pc-klok' : '');
+    }, 10);
+  }
+  setInterval(tick, 250);
+})();
+</script>
+</body>
+</html>

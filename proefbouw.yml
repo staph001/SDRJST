@@ -1,0 +1,33 @@
+name: Proefbouw
+
+# Bij elke wijziging: installer samenstellen en controleren of het programma foutloos compileert.
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  bouwen:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Installer samenstellen
+        id: asm
+        shell: pwsh
+        run: python build/assemble.py src dist
+
+      - name: Programma proefcompileren
+        shell: pwsh
+        run: ./build/test-compile.ps1 -Src src -Out dist/proefbouw
+
+      - name: Installer bewaren als download
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ steps.asm.outputs.version }}
+          path: dist/*.bat

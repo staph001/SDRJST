@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>SSTV-ontvangst</title>
+<style>
+  :root { --bg:#1c1f26; --panel:#282d38; --text:#dcdcdc; --dim:#8c92a0; --accent:#1e6ec8; --title:#96beff; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:13px "Segoe UI", sans-serif; }
+  body { display:flex; flex-direction:column; }
+  .bar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:8px 10px; background:var(--panel); }
+  .bar h1 { font-size:15px; margin:0 10px 0 0; color:var(--title); }
+  button, select { font:inherit; color:#fff; background:#373c48; border:1px solid #50566a; border-radius:3px; padding:4px 10px; cursor:pointer; }
+  button:hover { background:#454b59; }
+  button.primary { background:var(--accent); border-color:var(--accent); }
+  button.tune { padding:3px 8px; font-size:12px; }
+  label { display:flex; align-items:center; gap:4px; cursor:pointer; }
+  #main { flex:1; display:flex; min-height:0; }
+  #view { flex:1; position:relative; min-width:0; }
+  #cv { position:absolute; left:10px; top:10px; width:calc(100% - 20px); height:calc(100% - 20px); object-fit:contain; background:transparent; image-rendering:auto; }
+  #side { width:190px; overflow-y:auto; padding:8px; background:#20242c; }
+  #side h2 { font-size:12px; color:var(--title); margin:4px 0 6px; }
+  .thumb { width:100%; margin-bottom:8px; cursor:pointer; border:2px solid transparent; display:block; }
+  .thumb:hover { border-color:var(--accent); }
+  .thumb.sel { border-color:#ffd84a; }
+  button.danger { background:#8c2d2d; border-color:#a84040; }
+  #dirlbl { color:var(--dim); font-size:12px; max-width:320px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .cap { font-size:11px; color:var(--dim); margin:-6px 0 8px; }
+  #status { font-weight:600; }
+  #meter { position:relative; width:260px; height:18px; background:#111; border:1px solid #444; }
+  #meter .m { position:absolute; top:0; bottom:0; width:1px; background:#555; }
+  #meter .lbl { position:absolute; top:-1px; font-size:9px; color:#777; }
+  #needle { position:absolute; top:2px; bottom:2px; width:4px; margin-left:-2px; background:#50ff78; }
+  .foot { padding:6px 10px; background:var(--panel); color:var(--dim); font-size:12px; }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <h1>SSTV-ontvangst</h1>
+    <span id="status">Wachten op SSTV-signaal (VIS)...</span>
+  </div>
+  <div class="bar">
+    <select id="mode" title="Mode voor handmatig starten">
+      <option value="">Automatisch (VIS)</option>
+    </select>
+    <button id="btnStart" title="Start nu met de gekozen mode (als de VIS-code gemist is)">Handmatig starten</button>
+    <button id="btnStop">Stop</button>
+    <button id="btnSave" class="primary">Plaatje opslaan...</button>
+    <button id="btnDel" class="danger" title="Het getoonde plaatje weggooien (uit de lijst, en desgewenst ook het opgeslagen bestand)">Plaatje weggooien</button>
+    <label title="Elk volledig ontvangen plaatje automatisch opslaan in de gekozen map"><input type="checkbox" id="auto"> Automatisch opslaan</label>
+    <button id="btnPick" title="Kies de map waarin plaatjes worden opgeslagen">Map kiezen...</button>
+    <button id="btnDir">Map openen</button>
+    <span id="dirlbl"></span>
+    <span style="flex:1"></span>
+    <span style="color:var(--dim)">Toon:</span>
+    <div id="meter" title="Toonfrequentie: sync 1200 Hz, zwart 1500 Hz, wit 2300 Hz"><div id="needle"></div></div>
+    <span id="hz" style="width:60px;color:var(--dim)">- Hz</span>
+  </div>
+  <div class="bar">
+    <span style="color:var(--dim)">Afstemmen op SSTV-frequentie:</span>
+    <button class="tune" data-f="3735" data-m="lsb">80 m &ndash; 3735 LSB</button>
+    <button class="tune" data-f="3730" data-m="lsb">80 m &ndash; 3730 LSB</button>
+    <button class="tune" data-f="7165" data-m="lsb">40 m &ndash; 7165 LSB</button>
+    <button class="tune" data-f="14230" data-m="usb">20 m &ndash; 14230 USB</button>
+    <button class="tune" data-f="14233" data-m="usb">20 m &ndash; 14233 USB</button>
+    <button class="tune" data-f="21340" data-m="usb">15 m &ndash; 21340 USB</button>
+    <button class="tune" data-f="28680" data-m="usb">10 m &ndash; 28680 USB</button>
+  </div>
+  <div id="main">
+    <div id="view"><canvas id="cv" width="320" height="256"></canvas></div>
+    <div id="side"><h2>Laatst ontvangen</h2><div id="gallery"></div></div>
+  </div>
+  <div class="foot" id="foot">Modes: Martin M1/M2, Scottie S1/S2/DX, Robot 36/72, PD50/90/120/180. De mode wordt automatisch herkend. Stem af in USB (of LSB op 80/40 m); bij de juiste afstemming staat de toonmeter tijdens de synchronisatie op 1200 Hz.</div>
+
+<script src="sstv.js"></script>
+<script>
+(function () {
+  'use strict';
+  var dec = new SstvDecoder();
+  var cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+  var statusEl = document.getElementById('status'), hzEl = document.getElementById('hz'), needle = document.getElementById('needle');
+  var sel = document.getElementById('mode'), auto = document.getElementById('auto');
+  var current = null, currentRows = 0, history = [];
+  var host = window.chrome && window.chrome.webview;
+
+  function post(m) { if (host) host.postMessage(m); }
+  function setStatus(t) { statusEl.textContent = t; }
+
+  SstvDecoder.MODES.forEach(function (m) {
+    var o = document.createElement('option'); o.value = m.name; o.textContent = m.name + '  (' + m.w + 'x' + m.rows + ')'; sel.appendChild(o);
+  });
+  try { auto.checked = localStorage.getItem('sstvAuto') === '1'; } catch (e) { }
+  auto.onchange = function () { try { localStorage.setItem('sstvAuto', auto.checked ? '1' : '0'); } catch (e) { } };
+
+  function utcStamp() {
+    var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return d.getUTCFullYear() + '-' + p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate()) + '_' + p(d.getUTCHours()) + p(d.getUTCMinutes()) + p(d.getUTCSeconds()) + 'UTC';
+  }
+
+  dec.onStatus = setStatus;
+  dec.onStart = function (m) {
+    current = { mode: m, time: utcStamp() };
+    currentRows = 0;
+    cv.width = m.w; cv.height = m.rows;
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, m.w, m.rows);
+  };
+  dec.onRow = function (y, row) {
+    if (!current) return;
+    ctx.putImageData(new ImageData(row, current.mode.w, 1), 0, y);
+    currentRows = Math.max(currentRows, y + 1);
+  };
+  dec.onDone = function (m, complete) {
+    if (!current || currentRows < 16) { current = null; return; }
+    var name = 'SSTV_' + m.name.replace(/\s+/g, '') + '_' + current.time + (complete ? '' : '_deels');
+    var url = cv.toDataURL('image/png');
+    var h = { name: name, url: url, path: null };
+    history.unshift(h);
+    if (history.length > 12) history.pop();
+    shown = h;
+    renderGallery();
+    if (complete && auto.checked) post('autosave:' + name + '|' + url);
+    current = null;
+  };
+
+  function showEntry(h) {
+    var im = new Image();
+    im.onload = function () { cv.width = im.width; cv.height = im.height; ctx.drawImage(im, 0, 0); };
+    im.src = h.url;
+    shown = h;
+    renderGallery();
+  }
+  function renderGallery() {
+    var g = document.getElementById('gallery');
+    g.innerHTML = '';
+    history.forEach(function (h) {
+      var img = document.createElement('img'); img.src = h.url; img.className = 'thumb' + (h === shown ? ' sel' : '');
+      img.title = h.name + (h.path ? '\nOpgeslagen: ' + h.path : '') + '\n(klik om te tonen)';
+      img.onclick = function () { if (!current) showEntry(h); };
+      var cap = document.createElement('div'); cap.className = 'cap';
+      cap.textContent = h.name.replace(/^SSTV_/, '').replace(/_/g, ' ') + (h.path ? '  \u2714' : '');
+      g.appendChild(img); g.appendChild(cap);
+    });
+  }
+  function clearCanvas() { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cv.width, cv.height); }
+  var shown = null;
+
+  document.getElementById('btnStart').onclick = function () {
+    var name = sel.value;
+    if (!name) { setStatus('Kies eerst een mode in de keuzelijst om handmatig te starten.'); return; }
+    if (!dec.fs) { setStatus('Nog geen geluid ontvangen. Zet de ontvanger aan.'); return; }
+    shown = null;
+    dec.start(name);
+  };
+  document.getElementById('btnStop').onclick = function () { dec.stop(); };
+  document.getElementById('btnSave').onclick = function () {
+    var name = shown ? shown.name : ('SSTV_' + (current ? current.mode.name.replace(/\s+/g, '') + '_' + current.time : utcStamp()));
+    post('save:' + name + '|' + cv.toDataURL('image/png'));
+  };
+  document.getElementById('btnDir').onclick = function () { post('opendir'); };
+  document.getElementById('btnPick').onclick = function () { post('choosedir'); };
+  document.getElementById('btnDel').onclick = function () {
+    if (current) {                       // ontvangst bezig: afbreken en weggooien
+      current = null; dec.stop(); clearCanvas();
+      setStatus('Ontvangst afgebroken en weggegooid. Wachten op SSTV-signaal (VIS)...');
+      return;
+    }
+    var h = shown || history[0];
+    if (!h) { clearCanvas(); setStatus('Er is geen plaatje om weg te gooien.'); return; }
+    var i = history.indexOf(h);
+    if (i >= 0) history.splice(i, 1);
+    shown = null;
+    if (history.length) showEntry(history[Math.min(i, history.length - 1)]); else { clearCanvas(); renderGallery(); }
+    setStatus('Plaatje weggegooid: ' + h.name.replace(/^SSTV_/, '').replace(/_/g, ' '));
+    if (h.path) post('delete:' + h.path);   // het programma vraagt of het bestand ook weg moet
+  };
+  Array.prototype.forEach.call(document.querySelectorAll('button.tune'), function (b) {
+    b.onclick = function () { post('tune:' + b.getAttribute('data-f') + ':' + b.getAttribute('data-m')); };
+  });
+
+  // toonmeter 1000..2400 Hz
+  var meter = document.getElementById('meter');
+  [1200, 1500, 1900, 2300].forEach(function (f) {
+    var x = (f - 1000) / 1400 * 100;
+    var m = document.createElement('div'); m.className = 'm'; m.style.left = x + '%'; meter.appendChild(m);
+    var l = document.createElement('div'); l.className = 'lbl'; l.style.left = 'calc(' + x + '% + 2px)'; l.textContent = f; meter.appendChild(l);
+  });
+  setInterval(function () {
+    var f = dec.toneHz();
+    if (!f) { hzEl.textContent = '- Hz'; return; }
+    hzEl.textContent = Math.round(f) + ' Hz';
+    needle.style.left = Math.max(0, Math.min(100, (f - 1000) / 1400 * 100)) + '%';
+  }, 150);
+
+  // audio van het hoofdprogramma: "sstv:<samplefrequentie>:<base64 Int16 PCM>"
+  if (host) host.addEventListener('message', function (ev) {
+    var m = ev.data;
+    if (typeof m !== 'string') return;
+    if (m.indexOf('sstv:') === 0) {
+      var p = m.indexOf(':', 5), fs = +m.substring(5, p), bin = atob(m.substring(p + 1));
+      var u8 = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      dec.process(new Int16Array(u8.buffer, 0, u8.length >> 1), fs);
+    } else if (m.indexOf('autosaved:') === 0) {
+      var bar = m.indexOf('|'), nm = m.substring(10, bar), path = m.substring(bar + 1);
+      history.forEach(function (h) { if (h.name === nm) h.path = path; });
+      renderGallery();
+      setStatus('Automatisch opgeslagen: ' + path);
+    } else if (m.indexOf('saved:') === 0) {
+      var sp = m.substring(6);
+      if (shown && !shown.path) { shown.path = sp; renderGallery(); }
+      setStatus('Opgeslagen: ' + sp);
+    } else if (m.indexOf('dir:') === 0) {
+      var dl = document.getElementById('dirlbl'); dl.textContent = 'Map: ' + m.substring(4); dl.title = m.substring(4);
+    } else if (m.indexOf('info:') === 0) {
+      setStatus(m.substring(5));
+    }
+  });
+})();
+</script>
+</body>
+</html>
