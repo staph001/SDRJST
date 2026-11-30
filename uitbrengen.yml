@@ -1,0 +1,56 @@
+name: Nieuwe versie uitbrengen
+
+# Start deze handmatig: tabblad Actions > "Nieuwe versie uitbrengen" > Run workflow.
+# Het versienummer komt uit AppInfo.Version in src/SdrTwente.cs; de tekst uit CHANGELOG.md.
+# Het programma vindt de nieuwe versie daarna zelf via "Controleren op updates".
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  uitbrengen:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Installer samenstellen
+        id: asm
+        shell: pwsh
+        run: python build/assemble.py src dist
+
+      - name: Programma proefcompileren
+        shell: pwsh
+        run: ./build/test-compile.ps1 -Src src -Out dist/proefbouw
+
+      - name: Controleren of deze versie nog niet bestaat
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = 'v${{ steps.asm.outputs.version }}'
+          gh release view $tag --repo '${{ github.repository }}' *> $null
+          if ($LASTEXITCODE -eq 0) {
+            throw "Versie $tag bestaat al. Verhoog eerst AppInfo.Version in src/SdrTwente.cs."
+          }
+          $global:LASTEXITCODE = 0
+
+      - name: Release publiceren
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = '${{ steps.asm.outputs.version }}'
+          # Kopie met vaste naam, zodat deze link altijd de nieuwste versie geeft:
+          # https://github.com/${{ github.repository }}/releases/latest/download/Installeer-SDR-Twente.bat
+          Copy-Item '${{ steps.asm.outputs.installer }}' 'dist/Installeer-SDR-Twente.bat'
+          gh release create "v$v" '${{ steps.asm.outputs.installer }}' 'dist/Installeer-SDR-Twente.bat' `
+            --repo '${{ github.repository }}' `
+            --target '${{ github.sha }}' `
+            --title "SDR Twente Template Jan Staphorst $v" `
+            --notes-file dist/release-notes.md

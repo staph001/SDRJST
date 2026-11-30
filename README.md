@@ -11,9 +11,9 @@ Wat het kan:
 
 ## Installeren
 
-1. Ga naar **[Releases](../../releases/latest)**.
-2. Download `Installeer-SDR-Twente-Template-Jan-Staphorst-<versie>.bat`.
-3. Dubbelklik erop. De installer haalt alles op wat nodig is en maakt een snelkoppeling op het bureaublad.
+1. Download de nieuwste versie: **[Installeer-SDR-Twente.bat](https://github.com/staph001/SDRJST/releases/latest/download/Installeer-SDR-Twente.bat)**
+   (of kijk op de pagina **[Releases](https://github.com/staph001/SDRJST/releases/latest)**).
+2. Dubbelklik op het gedownloade bestand. De installer haalt alles op wat nodig is en maakt een snelkoppeling op het bureaublad.
 
 Heb je het programma al? Klik dan in het tabblad **Opties** op **Controleren op updates**.
 
