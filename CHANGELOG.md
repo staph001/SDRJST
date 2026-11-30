@@ -3,6 +3,10 @@
 Zet bovenaan een blok `## <versie>` voor elke nieuwe versie. De tekst onder dat kopje komt
 automatisch op de downloadpagina en in de updatemelding van het programma.
 
+## 1.0.1.5
+- Hulpvensters (SSTV, FT8, CW, RTTY, weerfax) tonen nu een melding als het laden mislukt of blijft hangen, met de reden. Dat helpt bij het opsporen van problemen, zoals een RTTY-venster dat zwart blijft.
+- Duidelijkere melding bij Controleren op updates als er op GitHub nog geen versie staat.
+
 ## 1.0.1.4
 - Nieuw: **RTTY-decoder** (knop onder Weerfax, sneltoets F8) in een apart venster.
   - Baudot/ITA2 met 45,45, 50, 75 of 100 baud en een shift van 85, 170, 425, 450 of 850 Hz.
