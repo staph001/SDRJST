@@ -1,0 +1,3565 @@
+// SDR Twente Ontvanger - bedient de WebSDR van de Universiteit Twente.
+// Geschreven in C# 5 zodat de ingebouwde Windows-compiler (csc.exe van
+// .NET Framework 4.x) het kan bouwen; er is geen Visual Studio of SDK nodig.
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Text;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Xml.Linq;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+[assembly: System.Reflection.AssemblyTitle("SDR Twente Template Jan Staphorst")]
+[assembly: System.Reflection.AssemblyProduct("SDR Twente Template Jan Staphorst")]
+[assembly: System.Reflection.AssemblyDescription("Bediening van de WebSDR van de Universiteit Twente")]
+[assembly: System.Reflection.AssemblyVersion("1.0.1.2")]
+[assembly: System.Reflection.AssemblyFileVersion("1.0.1.2")]
+
+namespace SdrTwente
+{
+    // Naam en versie van het softwarepakket. Bij elke verbetering wordt de versie opgehoogd.
+    internal static class AppInfo
+    {
+        public const string Name = "SDR Twente Template Jan Staphorst";
+        public const string Version = "1.0.1.3";
+        public static string Title { get { return Name + " " + Version; } }
+    }
+
+    // ======================================================================
+    // Controle op updates via GitHub Releases (github.com/staph001/SDRJST)
+    // ======================================================================
+    internal static class Updater
+    {
+        public const string Repo = "staph001/SDRJST";
+        public static string ReleasesPage { get { return "https://github.com/" + Repo + "/releases"; } }
+        private static string SettingFile { get { return Path.Combine(Util.DataDir, "update.txt"); } }
+
+        public static bool AutoCheck
+        {
+            get
+            {
+                try { if (File.Exists(SettingFile)) return File.ReadAllText(SettingFile).Trim() != "auto=0"; }
+                catch (Exception) { }
+                return true;
+            }
+            set
+            {
+                try { Directory.CreateDirectory(Util.DataDir); File.WriteAllText(SettingFile, value ? "auto=1" : "auto=0"); }
+                catch (Exception) { }
+            }
+        }
+
+        private class ReleaseInfo
+        {
+            public string Version = "";
+            public string Notes = "";
+            public string AssetUrl = "";
+            public string AssetName = "";
+            public string Error = "";
+            public bool NoReleases;
+        }
+
+        private static Version ParseVersion(string s)
+        {
+            s = (s ?? "").Trim().TrimStart('v', 'V');
+            Version v;
+            return Version.TryParse(s, out v) ? v : new Version(0, 0);
+        }
+
+        private static ReleaseInfo Fetch()
+        {
+            var r = new ReleaseInfo();
+            try
+            {
+                try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch (Exception) { }
+                string json;
+                using (var wc = new WebClient())
+                {
+                    wc.Encoding = Encoding.UTF8;
+                    wc.Headers.Add("User-Agent", "SdrTwente/" + AppInfo.Version);
+                    wc.Headers.Add("Accept", "application/vnd.github+json");
+                    json = wc.DownloadString("https://api.github.com/repos/" + Repo + "/releases/latest");
+                }
+                var d = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json);
+                r.Version = Convert.ToString(d["tag_name"]).Trim().TrimStart('v', 'V');
+                object body;
+                if (d.TryGetValue("body", out body) && body != null) r.Notes = Convert.ToString(body);
+                object assets;
+                if (d.TryGetValue("assets", out assets) && assets is System.Collections.ArrayList)
+                {
+                    foreach (var o in (System.Collections.ArrayList)assets)
+                    {
+                        var a = o as Dictionary<string, object>;
+                        if (a == null) continue;
+                        string name = Convert.ToString(a["name"]);
+                        if (name.EndsWith(".bat", StringComparison.OrdinalIgnoreCase))
+                        {
+                            r.AssetName = name;
+                            r.AssetUrl = Convert.ToString(a["browser_download_url"]);
+                            break;
+                        }
+                    }
+                }
+            }
+            catch (WebException ex)
+            {
+                var hr = ex.Response as HttpWebResponse;
+                if (hr != null && hr.StatusCode == HttpStatusCode.NotFound) r.NoReleases = true;
+                else r.Error = ex.Message;
+            }
+            catch (Exception ex) { r.Error = ex.Message; }
+            return r;
+        }
+
+        // silent = automatische controle bij het opstarten: alleen melden als er iets nieuws is
+        public static async Task CheckAsync(Form owner, bool silent)
+        {
+            ReleaseInfo r = await Task.Run(() => Fetch());
+            if (owner.IsDisposed) return;
+            if (r.Error.Length > 0)
+            {
+                if (!silent)
+                    MessageBox.Show(owner, "Controleren op updates is niet gelukt.\n\n" + r.Error,
+                        AppInfo.Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            if (r.NoReleases || ParseVersion(r.Version) <= ParseVersion(AppInfo.Version))
+            {
+                if (!silent)
+                    MessageBox.Show(owner, "Je gebruikt de nieuwste versie (" + AppInfo.Version + ").",
+                        AppInfo.Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            string notes = r.Notes.Trim();
+            if (notes.Length > 600) notes = notes.Substring(0, 600) + "...";
+            string msg = "Er is een nieuwe versie beschikbaar: " + r.Version + "\nJe gebruikt nu versie " + AppInfo.Version + ".\n\n" +
+                (notes.Length > 0 ? "Wat is er nieuw:\n" + notes + "\n\n" : "") +
+                (r.AssetUrl.Length > 0
+                    ? "Nu bijwerken? Het programma wordt afgesloten, de nieuwe versie wordt ge\u00EFnstalleerd en daarna weer gestart.\nJe logboek, geheugenplaatsen en instellingen blijven bewaard."
+                    : "Wil je de downloadpagina openen?");
+            if (MessageBox.Show(owner, msg, AppInfo.Title, MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return;
+
+            if (r.AssetUrl.Length == 0) { OpenReleasesPage(); return; }
+
+            string file = null;
+            string err = null;
+            Cursor old = owner.Cursor;
+            owner.Cursor = Cursors.WaitCursor;
+            try
+            {
+                string dir = Path.Combine(Path.GetTempPath(), "SdrTwente-update");
+                Directory.CreateDirectory(dir);
+                file = Path.Combine(dir, r.AssetName);
+                string url = r.AssetUrl;
+                string target = file;
+                await Task.Run(() =>
+                {
+                    using (var wc = new WebClient())
+                    {
+                        wc.Headers.Add("User-Agent", "SdrTwente/" + AppInfo.Version);
+                        wc.DownloadFile(url, target);
+                    }
+                });
+            }
+            catch (Exception ex) { err = ex.Message; }
+            owner.Cursor = old;
+            if (err != null)
+            {
+                if (MessageBox.Show(owner, "Downloaden van de update is mislukt:\n" + err + "\n\nDe downloadpagina openen?",
+                        AppInfo.Title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                    OpenReleasesPage();
+                return;
+            }
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file)
+                {
+                    UseShellExecute = true,
+                    WorkingDirectory = Path.GetDirectoryName(file),
+                });
+                Application.Exit();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(owner, "De installatie kon niet worden gestart:\n" + ex.Message + "\n\nHet bestand staat in:\n" + file,
+                    AppInfo.Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        public static void OpenReleasesPage()
+        {
+            try { System.Diagnostics.Process.Start(ReleasesPage); } catch (Exception) { }
+        }
+    }
+
+    // ======================================================================
+    // Melding bij het opstarten
+    // ======================================================================
+    public class StartupNotice : Form
+    {
+        private readonly Timer _timer;
+        private int _left = 10;
+        private readonly Button _ok;
+
+        public StartupNotice(Icon icon)
+        {
+            Text = AppInfo.Title;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            StartPosition = FormStartPosition.CenterParent;
+            MinimizeBox = false; MaximizeBox = false; ShowInTaskbar = false;
+            ClientSize = new Size(500, 230);
+            Font = new Font("Segoe UI", 9.5f);
+            BackColor = Color.FromArgb(32, 36, 44);
+            ForeColor = Color.Gainsboro;
+            if (icon != null) Icon = icon;
+
+            var pic = new PictureBox { Left = 20, Top = 22, Width = 64, Height = 64, SizeMode = PictureBoxSizeMode.Zoom };
+            try { if (icon != null) pic.Image = new Icon(icon, 64, 64).ToBitmap(); } catch (Exception) { }
+            Controls.Add(pic);
+
+            Controls.Add(new Label
+            {
+                Text = "Koppeling met SDR Twente",
+                Left = 100, Top = 20, Width = 380, Height = 28,
+                Font = new Font("Segoe UI", 13f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(150, 190, 255),
+            });
+            Controls.Add(new Label
+            {
+                Text = "Dit programma maakt nu een koppeling met de WebSDR-ontvanger van de " +
+                       "Universiteit Twente (University of Twente) in Enschede.\n\n" +
+                       "http://websdr.ewi.utwente.nl:8901/",
+                Left = 100, Top = 54, Width = 380, Height = 90,
+            });
+            Controls.Add(new Label
+            {
+                Text = AppInfo.Title,
+                Left = 100, Top = 150, Width = 380, Height = 20,
+                ForeColor = Color.Gray, Font = new Font("Segoe UI", 8.5f),
+            });
+
+            _ok = new Button
+            {
+                Text = "OK (10)", Left = 390, Top = 184, Width = 90, Height = 30,
+                DialogResult = DialogResult.OK,
+                FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(30, 110, 200), ForeColor = Color.White,
+            };
+            _ok.FlatAppearance.BorderSize = 0;
+            Controls.Add(_ok);
+            AcceptButton = _ok;
+            CancelButton = _ok;
+
+            _timer = new Timer { Interval = 1000 };
+            _timer.Tick += (s, e) =>
+            {
+                _left--;
+                if (_left <= 0) { _timer.Stop(); Close(); }
+                else _ok.Text = "OK (" + _left + ")";
+            };
+            Shown += (s, e) => _timer.Start();
+            FormClosed += (s, e) => _timer.Stop();
+        }
+    }
+
+    internal static class Program
+    {
+        [STAThread]
+        private static void Main()
+        {
+            try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch { }
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.Run(new MainForm());
+        }
+    }
+
+    // ======================================================================
+    // Gegevens
+    // ======================================================================
+    internal class Preset
+    {
+        public string Naam;
+        public double Khz;
+        public string Mode;
+        public Preset(string naam, double khz, string mode) { Naam = naam; Khz = khz; Mode = mode; }
+    }
+
+    internal class MemorySlot
+    {
+        public bool Used;
+        public decimal Khz;
+        public string Mode = "am";
+        public string Name = "";
+    }
+
+    public class LogEntry
+    {
+        public DateTime Utc;
+        public decimal Khz;
+        public string Mode = "am";
+        public string Station = "";
+        public string Land = "";
+        public string Signaal = "";
+        public string Opmerking = "";
+    }
+
+    internal static class Util
+    {
+        public static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+        public static readonly string[] Modes = { "am", "amsync", "lsb", "usb", "cw", "fm" };
+
+        public static readonly string DataDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SdrTwente");
+
+        public static string ModeLabel(string m)
+        {
+            return m == "amsync" ? "AM-sync" : (m ?? "").ToUpperInvariant();
+        }
+
+        public static string ModeFromLabel(string label)
+        {
+            string m = (label ?? "").Trim().ToLowerInvariant().Replace("-", "");
+            return Array.IndexOf(Modes, m) >= 0 ? m : "am";
+        }
+
+        public static string Khz(decimal v)
+        {
+            return v.ToString("0.00", Inv);
+        }
+
+        public static string CsvQuote(string s)
+        {
+            if (s == null) s = "";
+            if (s.IndexOfAny(new[] { ';', '"', '\n', '\r' }) >= 0)
+                return "\"" + s.Replace("\"", "\"\"") + "\"";
+            return s;
+        }
+
+        public static List<List<string>> ParseCsv(string text)
+        {
+            var rows = new List<List<string>>();
+            var row = new List<string>();
+            var sb = new StringBuilder();
+            bool inQ = false;
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (inQ)
+                {
+                    if (c == '"')
+                    {
+                        if (i + 1 < text.Length && text[i + 1] == '"') { sb.Append('"'); i++; }
+                        else inQ = false;
+                    }
+                    else sb.Append(c);
+                }
+                else if (c == '"') inQ = true;
+                else if (c == ';') { row.Add(sb.ToString()); sb.Clear(); }
+                else if (c == '\r') { }
+                else if (c == '\n')
+                {
+                    row.Add(sb.ToString()); sb.Clear();
+                    rows.Add(row); row = new List<string>();
+                }
+                else sb.Append(c);
+            }
+            if (sb.Length > 0 || row.Count > 0) { row.Add(sb.ToString()); rows.Add(row); }
+            return rows;
+        }
+
+        public static string AskText(IWin32Window owner, string title, string prompt, string value)
+        {
+            using (var f = new Form())
+            {
+                f.Text = title;
+                f.FormBorderStyle = FormBorderStyle.FixedDialog;
+                f.StartPosition = FormStartPosition.CenterParent;
+                f.MinimizeBox = false; f.MaximizeBox = false;
+                f.ClientSize = new Size(360, 120);
+                f.Font = new Font("Segoe UI", 9.5f);
+                var lbl = new Label { Text = prompt, Left = 12, Top = 12, Width = 336 };
+                var tb = new TextBox { Text = value ?? "", Left = 12, Top = 38, Width = 336 };
+                var ok = new Button { Text = "OK", Left = 186, Top = 78, Width = 78, DialogResult = DialogResult.OK };
+                var cancel = new Button { Text = "Annuleren", Left = 270, Top = 78, Width = 78, DialogResult = DialogResult.Cancel };
+                f.Controls.AddRange(new Control[] { lbl, tb, ok, cancel });
+                f.AcceptButton = ok; f.CancelButton = cancel;
+                return f.ShowDialog(owner) == DialogResult.OK ? tb.Text.Trim() : null;
+            }
+        }
+    }
+
+    // ======================================================================
+    // Logboek (opslag in CSV, te openen in Excel)
+    // ======================================================================
+    public static class Logbook
+    {
+        public static readonly List<LogEntry> Entries = new List<LogEntry>();
+        public static event EventHandler Changed;
+
+        public static string FilePath
+        {
+            get { return Path.Combine(Util.DataDir, "logboek.csv"); }
+        }
+
+        private const string Header = "Datum/tijd (UTC);Frequentie (kHz);Mode;Station;Land/taal;Signaal;Opmerkingen";
+
+        private static readonly string[] DateFormats =
+        {
+            "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy-MM-dd H:mm:ss", "yyyy-MM-dd H:mm",
+            "d-M-yyyy H:mm:ss", "d-M-yyyy H:mm", "dd-MM-yyyy HH:mm:ss", "dd-MM-yyyy HH:mm",
+            "d/M/yyyy H:mm:ss", "d/M/yyyy H:mm", "M/d/yyyy H:mm:ss", "M/d/yyyy H:mm",
+        };
+
+        public static List<LogEntry> ParseCsvText(string text)
+        {
+            var list = new List<LogEntry>();
+            var rows = Util.ParseCsv(text);
+            foreach (var r in rows)
+            {
+                if (r.Count < 3 || r[0].Trim().StartsWith("Datum")) continue;
+                DateTime dt;
+                if (!DateTime.TryParseExact(r[0].Trim(), DateFormats, Util.Inv, DateTimeStyles.None, out dt)) continue;
+                var e = new LogEntry();
+                e.Utc = dt;
+                decimal k;
+                decimal.TryParse(r[1].Trim().Replace(',', '.'), NumberStyles.Float, Util.Inv, out k);
+                e.Khz = k;
+                e.Mode = Util.ModeFromLabel(r[2]);
+                e.Station = r.Count > 3 ? r[3] : "";
+                e.Land = r.Count > 4 ? r[4] : "";
+                e.Signaal = r.Count > 5 ? r[5] : "";
+                e.Opmerking = r.Count > 6 ? r[6] : "";
+                list.Add(e);
+            }
+            return list;
+        }
+
+        public static void Load()
+        {
+            Entries.Clear();
+            try
+            {
+                if (!File.Exists(FilePath)) return;
+                Entries.AddRange(ParseCsvText(File.ReadAllText(FilePath, Encoding.UTF8)));
+            }
+            catch (Exception) { }
+        }
+
+        private static string Key(LogEntry e)
+        {
+            return e.Utc.ToString("yyyyMMddHHmm", Util.Inv) + "|" + e.Khz.ToString("0.00", Util.Inv) + "|" +
+                   (e.Station ?? "").Trim().ToLowerInvariant();
+        }
+
+        // Leest een (eerder geexporteerd) CSV-logboek in; dubbele regels worden overgeslagen.
+        public static int Import(string path, out int skipped, out int total)
+        {
+            var incoming = ParseCsvText(File.ReadAllText(path, Encoding.UTF8));
+            var known = new HashSet<string>(Entries.Select(x => Key(x)));
+            int added = 0;
+            skipped = 0;
+            total = incoming.Count;
+            foreach (var e in incoming)
+            {
+                if (known.Add(Key(e))) { Entries.Add(e); added++; }
+                else skipped++;
+            }
+            if (added > 0) Save();
+            return added;
+        }
+
+        public static void Save()
+        {
+            WriteCsv(FilePath, Entries);
+            if (Changed != null) Changed(null, EventArgs.Empty);
+        }
+
+        public static void WriteCsv(string path, IEnumerable<LogEntry> list)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            var sb = new StringBuilder();
+            sb.Append(Header).Append("\r\n");
+            foreach (var e in list.OrderBy(x => x.Utc))
+            {
+                sb.Append(e.Utc.ToString("yyyy-MM-dd HH:mm:ss", Util.Inv)).Append(';')
+                  .Append(e.Khz.ToString("0.00", Util.Inv)).Append(';')
+                  .Append(Util.ModeLabel(e.Mode)).Append(';')
+                  .Append(Util.CsvQuote(e.Station)).Append(';')
+                  .Append(Util.CsvQuote(e.Land)).Append(';')
+                  .Append(Util.CsvQuote(e.Signaal)).Append(';')
+                  .Append(Util.CsvQuote(e.Opmerking)).Append("\r\n");
+            }
+            File.WriteAllText(path, sb.ToString(), new UTF8Encoding(true));
+        }
+    }
+
+    // ======================================================================
+    // Draaiknop
+    // ======================================================================
+    public delegate void KnobStepHandler(object sender, int steps);
+
+    public class TuningKnob : Control
+    {
+        public event KnobStepHandler Stepped;
+        public int DetentsPerTurn = 40;
+
+        private double _angle;
+        private double _accum;
+        private bool _dragging;
+        private double _lastMouseAngle;
+        private double _wheelAccum;
+
+        public TuningKnob()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw |
+                     ControlStyles.Selectable | ControlStyles.SupportsTransparentBackColor, true);
+            TabStop = true;
+            Cursor = Cursors.Hand;
+            Size = new Size(150, 150);
+        }
+
+        private double StepDeg { get { return 360.0 / DetentsPerTurn; } }
+
+        private double AngleOf(Point p)
+        {
+            double cx = Width / 2.0, cy = Height / 2.0;
+            return Math.Atan2(p.Y - cy, p.X - cx) * 180.0 / Math.PI;
+        }
+
+        private void Rotate(double deg)
+        {
+            _angle = (_angle + deg) % 360.0;
+            _accum += deg;
+            int n = (int)(_accum / StepDeg);
+            if (n != 0)
+            {
+                _accum -= n * StepDeg;
+                if (Stepped != null) Stepped(this, n);
+            }
+            Invalidate();
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left) return;
+            Focus();
+            _dragging = true;
+            Capture = true;
+            _lastMouseAngle = AngleOf(e.Location);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (!_dragging) return;
+            double a = AngleOf(e.Location);
+            double d = a - _lastMouseAngle;
+            if (d > 180) d -= 360;
+            if (d < -180) d += 360;
+            _lastMouseAngle = a;
+            Rotate(d);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            _dragging = false;
+            Capture = false;
+        }
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            base.OnMouseEnter(e);
+            var f = FindForm();
+            if (f != null && Form.ActiveForm == f) Focus();
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            _wheelAccum += e.Delta / 120.0;
+            int n = (int)_wheelAccum;
+            if (n != 0)
+            {
+                _wheelAccum -= n;
+                Rotate(n * StepDeg);
+            }
+        }
+
+        protected override bool IsInputKey(Keys keyData)
+        {
+            switch (keyData & Keys.KeyCode)
+            {
+                case Keys.Up: case Keys.Down: case Keys.Left: case Keys.Right:
+                case Keys.PageUp: case Keys.PageDown:
+                    return true;
+            }
+            return base.IsInputKey(keyData);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.KeyCode == Keys.Up || e.KeyCode == Keys.Right) Rotate(StepDeg);
+            else if (e.KeyCode == Keys.Down || e.KeyCode == Keys.Left) Rotate(-StepDeg);
+            else if (e.KeyCode == Keys.PageUp) Rotate(10 * StepDeg);
+            else if (e.KeyCode == Keys.PageDown) Rotate(-10 * StepDeg);
+        }
+
+        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float size = Math.Min(Width, Height) - 4;
+            float cx = Width / 2f, cy = Height / 2f;
+            float rOuter = size / 2f;
+            float rKnob = rOuter * 0.78f;
+
+            // schaalstreepjes
+            using (var tick = new Pen(Color.FromArgb(110, 120, 140), 1.5f))
+            using (var tickBig = new Pen(Color.FromArgb(150, 190, 255), 2f))
+            {
+                for (int i = 0; i < DetentsPerTurn; i++)
+                {
+                    double a = (i * StepDeg - 90) * Math.PI / 180.0;
+                    bool big = i % 5 == 0;
+                    float r1 = rOuter - (big ? 9 : 5), r2 = rOuter - 1;
+                    g.DrawLine(big ? tickBig : tick,
+                        cx + (float)(Math.Cos(a) * r1), cy + (float)(Math.Sin(a) * r1),
+                        cx + (float)(Math.Cos(a) * r2), cy + (float)(Math.Sin(a) * r2));
+                }
+            }
+
+            // schaduw
+            using (var sh = new SolidBrush(Color.FromArgb(90, 0, 0, 0)))
+                g.FillEllipse(sh, cx - rKnob + 3, cy - rKnob + 5, rKnob * 2, rKnob * 2);
+
+            // knop
+            var rect = new RectangleF(cx - rKnob, cy - rKnob, rKnob * 2, rKnob * 2);
+            using (var br = new LinearGradientBrush(rect, Color.FromArgb(120, 128, 142), Color.FromArgb(38, 42, 50), 60f))
+                g.FillEllipse(br, rect);
+            using (var rim = new Pen(Focused ? Color.FromArgb(30, 140, 255) : Color.FromArgb(20, 22, 28), Focused ? 3f : 2f))
+                g.DrawEllipse(rim, rect);
+
+            // grip-putjes die meedraaien
+            using (var dimple = new SolidBrush(Color.FromArgb(70, 0, 0, 0)))
+            {
+                for (int i = 0; i < 16; i++)
+                {
+                    double a = (_angle + i * 22.5 - 90) * Math.PI / 180.0;
+                    float rr = rKnob * 0.86f;
+                    float px = cx + (float)(Math.Cos(a) * rr), py = cy + (float)(Math.Sin(a) * rr);
+                    g.FillEllipse(dimple, px - 3, py - 3, 6, 6);
+                }
+            }
+
+            // binnenkap
+            float rCap = rKnob * 0.62f;
+            var cap = new RectangleF(cx - rCap, cy - rCap, rCap * 2, rCap * 2);
+            using (var br = new LinearGradientBrush(cap, Color.FromArgb(60, 66, 78), Color.FromArgb(105, 112, 126), 60f))
+                g.FillEllipse(br, cap);
+
+            // wijzer
+            double ia = (_angle - 90) * Math.PI / 180.0;
+            float ir = rKnob * 0.48f;
+            float ix = cx + (float)(Math.Cos(ia) * ir), iy = cy + (float)(Math.Sin(ia) * ir);
+            using (var ind = new SolidBrush(Color.FromArgb(80, 255, 120)))
+                g.FillEllipse(ind, ix - 6, iy - 6, 12, 12);
+        }
+    }
+
+    // ======================================================================
+    // Venster: station loggen / bewerken
+    // ======================================================================
+    public class LogEntryDialog : Form
+    {
+        private readonly LogEntry _entry;
+        private TextBox _tbTime, _tbStation, _tbLand, _tbNote;
+        private NumericUpDown _numKhz;
+        private ComboBox _cmbMode, _cmbSignal;
+
+        public LogEntryDialog(LogEntry entry, bool isNew)
+        {
+            _entry = entry;
+            Text = isNew ? "Station loggen" : "Logboekregel bewerken";
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            StartPosition = FormStartPosition.CenterParent;
+            MinimizeBox = false; MaximizeBox = false;
+            ClientSize = new Size(460, 430);
+            Font = new Font("Segoe UI", 9.5f);
+
+            var t = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 2,
+                RowCount = 8,
+                Padding = new Padding(12),
+            };
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            Controls.Add(t);
+
+            _tbTime = new TextBox { Text = entry.Utc.ToString("yyyy-MM-dd HH:mm:ss", Util.Inv), Dock = DockStyle.Fill };
+            _numKhz = new NumericUpDown { Minimum = 0, Maximum = 30000, DecimalPlaces = 2, Value = entry.Khz, Dock = DockStyle.Fill };
+            _cmbMode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
+            foreach (var m in Util.Modes) _cmbMode.Items.Add(Util.ModeLabel(m));
+            _cmbMode.SelectedItem = Util.ModeLabel(entry.Mode);
+            _tbStation = new TextBox { Text = entry.Station, Dock = DockStyle.Fill };
+            _tbLand = new TextBox { Text = entry.Land, Dock = DockStyle.Fill };
+            _cmbSignal = new ComboBox { Text = entry.Signaal, Dock = DockStyle.Fill };
+            _cmbSignal.Items.AddRange(new object[] { "55555", "45444", "44444", "35433", "34333", "23322", "59", "57", "55", "53" });
+            _cmbSignal.Text = entry.Signaal;
+            _tbNote = new TextBox
+            {
+                Text = (entry.Opmerking ?? "").Replace("\n", "\r\n").Replace("\r\r", "\r"),
+                Multiline = true, ScrollBars = ScrollBars.Vertical, AcceptsReturn = true, Dock = DockStyle.Fill,
+            };
+
+            AddRow(t, 0, "Datum/tijd (UTC)", _tbTime, 32);
+            AddRow(t, 1, "Frequentie (kHz)", _numKhz, 32);
+            AddRow(t, 2, "Mode", _cmbMode, 32);
+            AddRow(t, 3, "Station", _tbStation, 32);
+            AddRow(t, 4, "Land / taal", _tbLand, 32);
+            AddRow(t, 5, "Signaal (SINPO/RST)", _cmbSignal, 32);
+            AddRow(t, 6, "Opmerkingen", _tbNote, 0);
+
+            var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, Height = 40 };
+            var ok = new Button { Text = "Opslaan", Width = 100, Height = 30, DialogResult = DialogResult.OK };
+            var cancel = new Button { Text = "Annuleren", Width = 100, Height = 30, DialogResult = DialogResult.Cancel };
+            buttons.Controls.Add(cancel);
+            buttons.Controls.Add(ok);
+            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+            t.Controls.Add(buttons, 0, 7);
+            t.SetColumnSpan(buttons, 2);
+
+            CancelButton = cancel;
+            ok.Click += (s, e) => { if (!Commit()) DialogResult = DialogResult.None; };
+            Shown += (s, e) => _tbStation.Focus();
+        }
+
+        private static void AddRow(TableLayoutPanel t, int row, string label, Control c, int height)
+        {
+            t.RowStyles.Add(height > 0 ? new RowStyle(SizeType.Absolute, height) : new RowStyle(SizeType.Percent, 100));
+            t.Controls.Add(new Label { Text = label, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, row);
+            t.Controls.Add(c, 1, row);
+        }
+
+        private bool Commit()
+        {
+            DateTime dt;
+            if (!DateTime.TryParseExact(_tbTime.Text.Trim(), new[] { "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm" },
+                    Util.Inv, DateTimeStyles.None, out dt))
+            {
+                MessageBox.Show(this, "Gebruik voor datum/tijd het formaat jjjj-mm-dd uu:mm:ss", "Ongeldige tijd",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+            _entry.Utc = dt;
+            _entry.Khz = _numKhz.Value;
+            _entry.Mode = Util.ModeFromLabel(Convert.ToString(_cmbMode.SelectedItem));
+            _entry.Station = _tbStation.Text.Trim();
+            _entry.Land = _tbLand.Text.Trim();
+            _entry.Signaal = _cmbSignal.Text.Trim();
+            _entry.Opmerking = _tbNote.Text.Trim().Replace("\r\n", "\n");
+            return true;
+        }
+    }
+
+    // ======================================================================
+    // Venster: logboek
+    // ======================================================================
+    public class LogbookForm : Form
+    {
+        private readonly MainForm _main;
+        private DataGridView _grid;
+        private TextBox _tbSearch;
+        private Label _lblCount;
+
+        public LogbookForm(MainForm main)
+        {
+            _main = main;
+            Text = "Logboek - " + AppInfo.Title;
+            Size = new Size(1120, 560);
+            MinimumSize = new Size(700, 300);
+            StartPosition = FormStartPosition.CenterParent;
+            Font = new Font("Segoe UI", 9.5f);
+            Icon = main.Icon;
+
+            var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(6) };
+            bar.Controls.Add(MakeBtn("Huidige frequentie loggen", 190, (s, e) => _main.LogCurrentStation(this)));
+            bar.Controls.Add(MakeBtn("Bewerken", 90, (s, e) => EditSelected()));
+            bar.Controls.Add(MakeBtn("Verwijderen", 100, (s, e) => DeleteSelected()));
+            bar.Controls.Add(MakeBtn("Afstemmen", 100, (s, e) => TuneSelected()));
+            bar.Controls.Add(MakeBtn("Exporteren...", 110, (s, e) => Export()));
+            bar.Controls.Add(MakeBtn("Importeren...", 110, (s, e) => Import()));
+            bar.Controls.Add(new Label { Text = "Zoeken:", AutoSize = true, Margin = new Padding(14, 8, 2, 0) });
+            _tbSearch = new TextBox { Width = 180, Margin = new Padding(2, 5, 2, 0) };
+            _tbSearch.TextChanged += (s, e) => Reload();
+            bar.Controls.Add(_tbSearch);
+
+            _lblCount = new Label { Dock = DockStyle.Bottom, Height = 24, Padding = new Padding(8, 4, 0, 0), ForeColor = Color.DimGray };
+
+            _grid = new DataGridView
+            {
+                Dock = DockStyle.Fill,
+                ReadOnly = true,
+                AllowUserToAddRows = false,
+                AllowUserToDeleteRows = false,
+                SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+                MultiSelect = true,
+                RowHeadersVisible = false,
+                AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None,
+                BackgroundColor = Color.White,
+            };
+            _grid.Columns.Add("tijd", "Datum/tijd (UTC)");
+            _grid.Columns.Add("khz", "kHz");
+            _grid.Columns.Add("mode", "Mode");
+            _grid.Columns.Add("station", "Station");
+            _grid.Columns.Add("land", "Land / taal");
+            _grid.Columns.Add("sig", "Signaal");
+            _grid.Columns.Add("opm", "Opmerkingen");
+            _grid.Columns["tijd"].Width = 140;
+            _grid.Columns["khz"].Width = 80;
+            _grid.Columns["khz"].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
+            _grid.Columns["khz"].DefaultCellStyle.Format = "0.00";
+            _grid.Columns["mode"].Width = 70;
+            _grid.Columns["station"].Width = 170;
+            _grid.Columns["land"].Width = 110;
+            _grid.Columns["sig"].Width = 70;
+            _grid.Columns["opm"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+            _grid.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) TuneSelected(); };
+            _grid.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Delete) { DeleteSelected(); e.Handled = true; }
+                else if (e.KeyCode == Keys.Enter) { EditSelected(); e.Handled = true; }
+            };
+
+            Controls.Add(_grid);
+            Controls.Add(bar);
+            Controls.Add(_lblCount);
+
+            EventHandler onChanged = (s, e) => { if (!IsDisposed) Reload(); };
+            Logbook.Changed += onChanged;
+            FormClosed += (s, e) => Logbook.Changed -= onChanged;
+            Reload();
+        }
+
+        private static Button MakeBtn(string text, int w, EventHandler click)
+        {
+            var b = new Button { Text = text, Width = w, Height = 30 };
+            b.Click += click;
+            return b;
+        }
+
+        public void Reload()
+        {
+            string q = _tbSearch.Text.Trim().ToLowerInvariant();
+            _grid.Rows.Clear();
+            int shown = 0;
+            foreach (var e in Logbook.Entries.OrderByDescending(x => x.Utc))
+            {
+                if (q.Length > 0)
+                {
+                    string all = (e.Station + " " + e.Land + " " + e.Signaal + " " + e.Opmerking + " " +
+                                  Util.Khz(e.Khz) + " " + Util.ModeLabel(e.Mode)).ToLowerInvariant();
+                    if (!all.Contains(q)) continue;
+                }
+                int i = _grid.Rows.Add(e.Utc.ToString("yyyy-MM-dd HH:mm", Util.Inv), e.Khz, Util.ModeLabel(e.Mode),
+                    e.Station, e.Land, e.Signaal, (e.Opmerking ?? "").Replace("\n", " / "));
+                _grid.Rows[i].Tag = e;
+                shown++;
+            }
+            _lblCount.Text = shown + " van " + Logbook.Entries.Count + " vermeldingen   -   bestand: " + Logbook.FilePath;
+        }
+
+        private List<LogEntry> Selected()
+        {
+            var list = new List<LogEntry>();
+            foreach (DataGridViewRow r in _grid.SelectedRows)
+            {
+                var e = r.Tag as LogEntry;
+                if (e != null) list.Add(e);
+            }
+            return list;
+        }
+
+        private void EditSelected()
+        {
+            var sel = Selected();
+            if (sel.Count == 0) return;
+            using (var d = new LogEntryDialog(sel[0], false))
+            {
+                if (d.ShowDialog(this) == DialogResult.OK) Logbook.Save();
+            }
+        }
+
+        private void DeleteSelected()
+        {
+            var sel = Selected();
+            if (sel.Count == 0) return;
+            if (MessageBox.Show(this, sel.Count + " regel(s) verwijderen uit het logboek?", "Verwijderen",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            foreach (var e in sel) Logbook.Entries.Remove(e);
+            Logbook.Save();
+        }
+
+        private void TuneSelected()
+        {
+            var sel = Selected();
+            if (sel.Count == 0) return;
+            _main.TuneTo(sel[0].Khz, sel[0].Mode);
+        }
+
+        private void Import()
+        {
+            using (var dlg = new OpenFileDialog())
+            {
+                dlg.Title = "Logboek importeren";
+                dlg.Filter = "CSV-bestand (*.csv)|*.csv|Alle bestanden (*.*)|*.*";
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    int skipped, total;
+                    int added = Logbook.Import(dlg.FileName, out skipped, out total);
+                    MessageBox.Show(this,
+                        total + " regel(s) gevonden in het bestand.\n" +
+                        added + " toegevoegd aan het logboek.\n" +
+                        skipped + " overgeslagen (stonden er al in).",
+                        "Importeren", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, "Importeren mislukt: " + ex.Message, "Fout", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+        }
+
+        private void Export()
+        {
+            using (var dlg = new SaveFileDialog())
+            {
+                dlg.Filter = "CSV-bestand (Excel)|*.csv";
+                dlg.FileName = "logboek-sdr-twente-" + DateTime.Now.ToString("yyyyMMdd") + ".csv";
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    Logbook.WriteCsv(dlg.FileName, Logbook.Entries);
+                    MessageBox.Show(this, "Logboek opgeslagen als:\n" + dlg.FileName, "Exporteren",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, "Opslaan mislukt: " + ex.Message, "Fout", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+        }
+    }
+
+    // ======================================================================
+    // Gedeelde opmaak voor de donkere vensters
+    // ======================================================================
+    internal static class Theme
+    {
+        public static readonly Color Bg = Color.FromArgb(28, 31, 38);
+        public static readonly Color Header = Color.FromArgb(40, 45, 56);
+        public static readonly Color Text = Color.Gainsboro;
+        public static readonly Color Dim = Color.FromArgb(140, 146, 160);
+        public static readonly Color Title = Color.FromArgb(150, 190, 255);
+        public static readonly Color Good = Color.FromArgb(40, 140, 70);
+        public static readonly Color Fair = Color.FromArgb(200, 140, 30);
+        public static readonly Color Poor = Color.FromArgb(170, 50, 50);
+
+        public static Button SmallButton(string text, int w)
+        {
+            var b = new Button
+            {
+                Text = text, Width = w, Height = 24,
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(55, 60, 72),
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI", 8.5f),
+                Margin = new Padding(4, 3, 0, 0),
+            };
+            b.FlatAppearance.BorderColor = Color.FromArgb(80, 86, 100);
+            return b;
+        }
+
+        public static Color ConditionColor(string c)
+        {
+            string s = (c ?? "").Trim().ToLowerInvariant();
+            if (s == "good") return Good;
+            if (s == "fair") return Fair;
+            if (s == "poor") return Poor;
+            return Color.FromArgb(70, 75, 88);
+        }
+
+        public static string ConditionNl(string c)
+        {
+            string s = (c ?? "").Trim().ToLowerInvariant();
+            if (s == "good") return "Goed";
+            if (s == "fair") return "Redelijk";
+            if (s == "poor") return "Slecht";
+            if (s == "band closed") return "Gesloten";
+            return c ?? "";
+        }
+
+        public static void StyleGrid(DataGridView g)
+        {
+            g.BackgroundColor = Bg;
+            g.BorderStyle = BorderStyle.None;
+            g.GridColor = Color.FromArgb(50, 55, 66);
+            g.EnableHeadersVisualStyles = false;
+            g.ColumnHeadersDefaultCellStyle.BackColor = Header;
+            g.ColumnHeadersDefaultCellStyle.ForeColor = Title;
+            g.ColumnHeadersDefaultCellStyle.SelectionBackColor = Header;
+            g.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
+            g.DefaultCellStyle.BackColor = Bg;
+            g.DefaultCellStyle.ForeColor = Text;
+            g.DefaultCellStyle.SelectionBackColor = Color.FromArgb(30, 110, 200);
+            g.DefaultCellStyle.SelectionForeColor = Color.White;
+            g.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(33, 37, 45);
+            g.RowHeadersVisible = false;
+            g.ReadOnly = true;
+            g.AllowUserToAddRows = false;
+            g.AllowUserToDeleteRows = false;
+            g.AllowUserToResizeRows = false;
+            g.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+            g.MultiSelect = false;
+            g.RowTemplate.Height = 20;
+        }
+    }
+
+    internal class BufferedPanel : Panel
+    {
+        public BufferedPanel()
+        {
+            DoubleBuffered = true;
+            ResizeRedraw = true;
+        }
+    }
+
+    // ======================================================================
+    // HF-condities (HamQSL.com, N0NBH) - compacte weergave onder de geheugentoetsen
+    // ======================================================================
+    public class HfConditionsView : Control
+    {
+        private const string FeedUrl = "https://www.hamqsl.com/solarxml.php";
+        private const string PageUrl = "https://www.hamqsl.com/solar.html";
+
+        private readonly List<string[]> _bands = new List<string[]>();   // naam, dag, nacht
+        private string _updated = "";
+        private string _error;
+        private bool _busy;
+        private readonly Timer _timer;
+        private readonly Font _fTitle = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+        private readonly Font _fLabel = new Font("Segoe UI", 8.5f);
+        private readonly Font _fBand = new Font("Segoe UI", 9f, FontStyle.Bold);
+        private readonly Font _fSmall = new Font("Segoe UI", 7.5f);
+
+        public HfConditionsView()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Size = new Size(284, 150);
+            Cursor = Cursors.Hand;
+
+            var menu = new ContextMenuStrip();
+            menu.Items.Add("Vernieuwen", null, async (s, e) => await RefreshAsync());
+            menu.Items.Add("HamQSL.com openen", null, (s, e) => OpenSite());
+            ContextMenuStrip = menu;
+
+            // HamQSL werkt de gegevens hooguit eens per uur bij; elk half uur ophalen is ruim voldoende.
+            _timer = new Timer { Interval = 30 * 60 * 1000 };
+            _timer.Tick += async (s, e) => await RefreshAsync();
+            HandleCreated += async (s, e) => { _timer.Start(); await RefreshAsync(); };
+        }
+
+        private static void OpenSite()
+        {
+            try { System.Diagnostics.Process.Start(PageUrl); } catch (Exception) { }
+        }
+
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            base.OnMouseClick(e);
+            if (e.Button == MouseButtons.Left && e.Y > Height - 18) OpenSite();
+        }
+
+        public async Task RefreshAsync()
+        {
+            if (_busy) return;
+            _busy = true;
+            try
+            {
+                string xml;
+                using (var wc = new WebClient())
+                {
+                    wc.Encoding = Encoding.UTF8;
+                    wc.Headers.Add("User-Agent", "SdrTwente-Ontvanger");
+                    xml = await wc.DownloadStringTaskAsync(new Uri(FeedUrl));
+                }
+                var doc = XDocument.Parse(xml.Trim());
+                var sd = doc.Root.Element("solardata");
+                if (sd == null) throw new Exception("onverwacht formaat");
+                var upd = sd.Element("updated");
+                _updated = upd != null ? upd.Value.Trim() : "";
+
+                _bands.Clear();
+                var cc = sd.Element("calculatedconditions");
+                if (cc != null)
+                {
+                    foreach (var b in cc.Elements("band"))
+                    {
+                        string name = (string)b.Attribute("name") ?? "";
+                        string time = ((string)b.Attribute("time") ?? "").ToLowerInvariant();
+                        string[] row = _bands.FirstOrDefault(r => r[0] == name);
+                        if (row == null) { row = new[] { name, "", "" }; _bands.Add(row); }
+                        if (time == "day") row[1] = b.Value.Trim(); else row[2] = b.Value.Trim();
+                    }
+                }
+                _error = null;
+            }
+            catch (Exception ex)
+            {
+                _error = "Niet beschikbaar: " + ex.Message;
+            }
+            _busy = false;
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(BackColor);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var title = new SolidBrush(Theme.Title))
+            using (var dim = new SolidBrush(Theme.Dim))
+            using (var white = new SolidBrush(Color.White))
+            {
+                int x = 0, y = 2;
+                g.DrawString("HF-condities", _fTitle, title, x, y);
+                y += 22;
+                const int cBand = 76, cCell = 98, h = 23;
+                g.DrawString("Band", _fLabel, dim, x, y);
+                g.DrawString("Dag", _fLabel, dim, x + cBand, y);
+                g.DrawString("Nacht", _fLabel, dim, x + cBand + cCell + 6, y);
+                y += 18;
+
+                if (_bands.Count == 0)
+                {
+                    g.DrawString(_error ?? "Laden...", _fLabel, dim, new RectangleF(x, y, Width - 4, 40));
+                }
+                else
+                {
+                    var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+                    foreach (var b in _bands)
+                    {
+                        g.DrawString(b[0], _fBand, white, x, y + 3);
+                        for (int i = 0; i < 2; i++)
+                        {
+                            var rect = new Rectangle(x + cBand + i * (cCell + 6), y, cCell, h - 4);
+                            using (var br = new SolidBrush(Theme.ConditionColor(b[1 + i])))
+                                g.FillRectangle(br, rect);
+                            g.DrawString(Theme.ConditionNl(b[1 + i]), _fLabel, white, rect, sf);
+                        }
+                        y += h;
+                    }
+                    sf.Dispose();
+                }
+                g.DrawString("bron: HamQSL.com" + (_updated.Length > 0 ? "  \u00B7  " + _updated : ""), _fSmall, dim, x, Height - 15);
+            }
+        }
+    }
+
+    // ======================================================================
+    // Helpvenster
+    // ======================================================================
+    public class HelpForm : Form
+    {
+        // Regels met "# " zijn kopjes, "- " zijn opsommingen, lege regel = witregel.
+        private static readonly string[] HelpText =
+        {
+            "# " + AppInfo.Title,
+            "Met dit programma luister je naar de WebSDR-ontvanger van de Universiteit Twente (http://websdr.ewi.utwente.nl:8901/). Het programma bedient de ontvanger, houdt een logboek bij en toont een DX-cluster en de HF-condities.",
+            "",
+            "# Ontvanger aan en uit",
+            "- Druk op de groene knop \"Ontvanger AAN\" om verbinding te maken. Het geluid start vanzelf.",
+            "- Druk op de rode knop \"Ontvanger UIT\" om de verbinding te verbreken.",
+            "- Rechtsboven zie je de waterval met de frequentieschaal. De gele markering laat zien waar je bent afgestemd.",
+            "- Je kunt ook in de waterval klikken om af te stemmen; het bedieningspaneel loopt dan mee.",
+            "",
+            "# Afstemmen",
+            "- Draaiknop: sleep met de muis rond de knop, gebruik het scrollwiel, of de pijltjestoetsen (PageUp/PageDown = 10 stappen).",
+            "- Stapgrootte: kies naast de knop hoe groot een stap is (10 Hz tot 100 kHz). Met < en > ga je \u00E9\u00E9n stap.",
+            "- Tabblad Frequentie: typ een frequentie in kHz en druk op Enter of Afstemmen. Daar staan ook snelle stappen en voorkeuzezenders.",
+            "- Modulatie: kies AM, AM-sync, LSB, USB, CW of FM.",
+            "",
+            "# Squelch",
+            "- De knop \"Squelch\" zet de ruisonderdrukking van de WebSDR aan of uit. Is er geen signaal, dan blijft het stil.",
+            "",
+            "# Opnemen (MP3)",
+            "- Druk op \"Opnemen (MP3)\" om het geluid op te nemen; de knop telt de tijd mee.",
+            "- Druk op \"Stop\" en kies waar je het bestand wilt opslaan. Standaard: Muziek\\SDR Twente opnamen.",
+            "- In de bestandsnaam staan frequentie, mode en UTC-tijd.",
+            "",
+            "# Geheugenplaatsen",
+            "- Druk op SAVE (of Ctrl+S) en klik daarna op een plaats M1 t/m M16. Frequentie en mode worden opgeslagen; je kunt een naam geven.",
+            "- Klik op een gevulde plaats om erop af te stemmen.",
+            "- Rechtsklik op een plaats om de naam te wijzigen of de plaats te wissen. Esc annuleert SAVE.",
+            "",
+            "# HF-condities",
+            "- Onder de geheugentoetsen staan de HF-condities van HamQSL.com voor dag en nacht: Goed (groen), Redelijk (oranje), Slecht (rood).",
+            "- Ze worden elk half uur ververst. Rechtsklik voor Vernieuwen of om HamQSL.com te openen.",
+            "",
+            "# DX-cluster",
+            "- Rechtsonder staan de nieuwste spots van het DX-cluster DXSummit (tot 30 MHz). De lijst ververst elke minuut.",
+            "- Dubbelklik op een spot (of op de frequentie ervan): de ontvanger gaat direct naar die frequentie. De mode (CW, LSB, USB...) wordt automatisch gekozen uit de spottekst of het bandplan.",
+            "- Rechtsklik op een spot voor: Afstemmen, Afstemmen en loggen (het logvenster opent dan ingevuld met roepnaam, land en info) of Roepnaam kopi\u00EBren.",
+            "- Met de keuzelijst bovenaan filter je op band.",
+            "",
+            "# SSTV-ontvangst (plaatjes)",
+            "- Klik op de paarse knop SSTV-plaatjes (of F4): er opent een apart venster dat SSTV-plaatjes ontvangt.",
+            "- Ondersteunde modes: Martin M1/M2, Scottie S1/S2/DX, Robot 36/72, PD50/90/120/180. De mode wordt automatisch herkend aan de VIS-code aan het begin van een uitzending.",
+            "- Met de knoppen in het venster stem je direct af op gangbare SSTV-frequenties, bijv. 14230 kHz USB (20 m) of 3735 kHz LSB (80 m).",
+            "- De toonmeter helpt bij het afstemmen: tijdens de synchronisatiepulsen hoort hij op 1200 Hz te staan.",
+            "- Heb je het begin van een uitzending gemist? Kies de mode in de keuzelijst en klik op Handmatig starten.",
+            "- Plaatje opslaan: kies zelf de plaats en het formaat (PNG of JPG). Met Automatisch opslaan wordt elk volledig plaatje bewaard in de gekozen map.",
+            "- Met Map kiezen... bepaal je in welke map de plaatjes komen (standaard Afbeeldingen\\SDR Twente SSTV). Het programma onthoudt de map.",
+            "- Plaatje weggooien: haalt het getoonde plaatje uit de lijst; was het al opgeslagen, dan vraagt het programma of het bestand ook naar de Prullenbak mag. Tijdens de ontvangst breekt deze knop het plaatje af.",
+            "- Rechts in het venster staan de laatst ontvangen plaatjes; klik erop om ze opnieuw te bekijken of op te slaan.",
+            "",
+            "# FT8 / FT4 decoderen",
+            "- Klik op de knop FT8 / FT4 (of F5): er opent een apart venster dat FT8- en FT4-berichten decodeert, zoals WSJT-X.",
+            "- Kies bovenaan FT8 of FT4 en stem met de knoppen af op een FT8/FT4-frequentie (bijv. 14074 kHz USB voor FT8 op 20 m).",
+            "- Elke periode (FT8: 15 s, FT4: 7,5 s) verschijnen de ontvangen berichten met UTC-tijd, signaalsterkte (dB), tijdverschil (DT) en audiofrequentie (Hz). CQ-oproepen zijn groen.",
+            "- Bovenaan staat een audio-waterval van 0 tot 3000 Hz; gedecodeerde stations worden daarin met hun roepnaam gemarkeerd.",
+            "- Dubbelklik op een bericht: het station gaat in het logboek, met frequentie (kiesfrequentie + audiotoon), signaal en het bericht als opmerking.",
+            "- Belangrijk: de pc-klok moet goed gelijk staan (Windows-instellingen > Tijd > Nu synchroniseren). De vertraging van de WebSDR (1 a 3 seconden) wordt automatisch opgevangen; je ziet die terug als DT.",
+            "- Met Opslaan als tekst bewaar je de lijst met berichten (standaardmap: Documenten\\SDR Twente FT8).",
+            "",
+            "# CW-decoder (morse)",
+            "- Klik op CW-decoder (of F6): er opent een venster dat telegrafie omzet naar tekst.",
+            "- Stem af op een CW-signaal; met de knoppen ga je naar de CW-delen van de amateurbanden (mode CW).",
+            "- De decoder zoekt zelf de toonhoogte en past zich aan de seinsnelheid aan (ongeveer 5 tot 50 WPM). Het groene lampje knippert mee met de morse.",
+            "- Zijn er meerdere signalen? Klik in het spectrum op het signaal dat je wilt volgen (automatisch zoeken gaat dan uit).",
+            "- Met het squelch-schuifje voorkom je tekens uit de ruis. Met Opslaan als tekst bewaar je de ontvangen tekst.",
+            "",
+            "# Weerfax (weerkaarten)",
+            "- Klik op Weerfax (of F7): er opent een venster dat weerkaarten (HF-FAX) ontvangt.",
+            "- Met de knoppen stem je af op de weerfax-zenders van DWD Pinneberg (3855, 7880, 13882,5 kHz) en Northwood (2618,5, 4610, 8040, 11086,5 kHz). Het programma stemt automatisch 1,9 kHz lager af in USB.",
+            "- Een kaart begint vanzelf bij de starttoon, wordt uitgelijnd op de synchronisatiepulsen (inclusief correctie van scheefstand) en stopt bij de stoptoon. Een kaart duurt ongeveer 10 tot 20 minuten.",
+            "- Staat de kaart toch scheef of verschoven, stel dan Scheefstand en Verschuiven bij en klik op Opnieuw tekenen.",
+            "- Met Kaart opslaan bewaar je de kaart als PNG of JPG; met Automatisch opslaan gaat elke kaart naar de gekozen map (Map kiezen..., standaard Afbeeldingen\\SDR Twente Weerfax).",
+            "- De zenders werken volgens een vast schema; dat vind je op de websites van DWD en de Met Office.",
+            "",
+            "# Logboek",
+            "- Druk op \"Station loggen\" (F2). Frequentie, mode en UTC-tijd worden automatisch ingevuld; jij vult station, land, signaal en opmerkingen in.",
+            "- \"Logboek\" (F3) opent het logboekvenster. Daar kun je zoeken, bewerken (Enter), verwijderen (Delete) en met een dubbelklik op een regel afstemmen.",
+            "- Exporteren: slaat het logboek op als CSV-bestand (te openen in Excel).",
+            "- Importeren: leest een eerder ge\u00EBxporteerd CSV-bestand weer in. Regels die al in het logboek staan worden overgeslagen.",
+            "",
+            "# Fluittonen wegfilteren",
+            "- In het tabblad Notch (naast Opties) zet je Fluittonen automatisch wegfilteren aan.",
+            "- Het programma zoekt dan zelf een storende, constante fluittoon (bijvoorbeeld een draaggolf) en filtert die weg; je ziet op welke frequentie. Is de toon weg, dan gaat het filter na een paar seconden vanzelf uit.",
+            "- Staat het uit, dan gaat het geluid ongewijzigd naar de luidspreker. De decoders (SSTV, FT8, CW, weerfax) krijgen altijd het onbewerkte geluid.",
+            "",
+            "# Opties",
+            "- Geluid dempen (mute): het geluid gaat uit, opnemen blijft werken.",
+            "- Toon rechterdeel: verbergt of toont waterval en DX-cluster (compact venster).",
+            "- Alleen waterval + afstemmarkering: zet uit om de volledige WebSDR-pagina te zien.",
+            "- Rand boven/onder: toon meer of minder van de pagina rond de waterval (in pixels).",
+            "- Pagina herladen: laadt de WebSDR-pagina opnieuw.",
+            "- Map met logboek / opnamen openen.",
+            "- Pagina-info kopi\u00EBren: handig bij problemen met de weergave van de waterval.",
+            "",
+            "# Updates",
+            "- Controleren op updates (tabblad Opties): kijkt op GitHub (github.com/staph001/SDRJST) of er een nieuwere versie is.",
+            "- Is er een nieuwe versie, dan zie je wat er nieuw is en kun je meteen bijwerken. Het programma sluit, de nieuwe versie wordt ge\u00EFnstalleerd en daarna weer gestart. Logboek, geheugenplaatsen en instellingen blijven bewaard.",
+            "- Automatisch controleren op updates: controleert bij elke start en meldt het alleen als er iets nieuws is.",
+            "",
+            "# Sneltoetsen",
+            "- F1  Help",
+            "- F2  Station loggen",
+            "- F3  Logboek openen",
+            "- F4  SSTV-venster openen",
+            "- F5  FT8/FT4-venster openen",
+            "- F6  CW-decoder openen",
+            "- F7  Weerfax openen",
+            "- Ctrl+S  Opslaan in geheugen (SAVE),  Esc  SAVE annuleren",
+            "- Pijltjes / PageUp / PageDown  afstemmen (als de draaiknop geselecteerd is)",
+            "",
+            "# Bestanden",
+            "- Logboek, geheugen en instellingen: %LOCALAPPDATA%\\SdrTwente",
+            "- Opnamen: Muziek\\SDR Twente opnamen",
+            "- SSTV-plaatjes: Afbeeldingen\\SDR Twente SSTV",
+            "- Weerkaarten: Afbeeldingen\\SDR Twente Weerfax",
+            "- CW-teksten: Documenten\\SDR Twente CW,  FT8-lijsten: Documenten\\SDR Twente FT8",
+            "- Verwijderen van het programma: Windows Instellingen > Apps. Je logboek en geheugen blijven bewaard.",
+            "",
+            "# Bronnen",
+            "- WebSDR: Universiteit Twente (PA3FWM), http://websdr.ewi.utwente.nl:8901/",
+            "- HF-condities: HamQSL.com (N0NBH)",
+            "- DX-cluster: DXSummit.fi",
+        };
+
+        public HelpForm(Icon icon)
+        {
+            Text = "Help - " + AppInfo.Title;
+            Size = new Size(760, 680);
+            MinimumSize = new Size(420, 300);
+            StartPosition = FormStartPosition.CenterParent;
+            if (icon != null) Icon = icon;
+
+            var rtb = new RichTextBox
+            {
+                Dock = DockStyle.Fill,
+                ReadOnly = true,
+                BorderStyle = BorderStyle.None,
+                BackColor = Color.White,
+                DetectUrls = true,
+                Font = new Font("Segoe UI", 10f),
+            };
+            rtb.LinkClicked += (s, e) => { try { System.Diagnostics.Process.Start(e.LinkText); } catch (Exception) { } };
+
+            var fHead = new Font("Segoe UI", 12f, FontStyle.Bold);
+            var fBody = new Font("Segoe UI", 10f);
+            foreach (var line in HelpText)
+            {
+                if (line.StartsWith("# "))
+                {
+                    rtb.SelectionFont = fHead;
+                    rtb.SelectionColor = Color.FromArgb(30, 80, 160);
+                    rtb.SelectionBullet = false;
+                    rtb.AppendText(line.Substring(2) + "\n");
+                }
+                else if (line.StartsWith("- "))
+                {
+                    rtb.SelectionFont = fBody;
+                    rtb.SelectionColor = Color.Black;
+                    rtb.SelectionBullet = true;
+                    rtb.SelectionIndent = 8;
+                    rtb.AppendText(line.Substring(2) + "\n");
+                }
+                else
+                {
+                    rtb.SelectionFont = fBody;
+                    rtb.SelectionColor = Color.Black;
+                    rtb.SelectionBullet = false;
+                    rtb.SelectionIndent = 0;
+                    rtb.AppendText(line + "\n");
+                }
+            }
+            rtb.SelectionStart = 0;
+            rtb.ScrollToCaret();
+
+            var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(8) };
+            var close = new Button { Text = "Sluiten", Width = 100, Height = 28, DialogResult = DialogResult.Cancel };
+            close.Click += (s, e) => Close();
+            bottom.Controls.Add(close);
+            CancelButton = close;
+
+            var pad = new Panel { Dock = DockStyle.Fill, Padding = new Padding(14, 10, 6, 0), BackColor = Color.White };
+            pad.Controls.Add(rtb);
+            Controls.Add(pad);
+            Controls.Add(bottom);
+        }
+    }
+
+    // ======================================================================
+    // Venster: DX-cluster (spots van DXSummit.fi)
+    // ======================================================================
+    internal class DxSpot
+    {
+        public DateTime Utc;
+        public decimal Khz;
+        public string Dx = "";
+        public string Spotter = "";
+        public string Country = "";
+        public string Info = "";
+    }
+
+    public class DxClusterView : UserControl
+    {
+        private static readonly string[] Urls =
+        {
+            "https://www.dxsummit.fi/api/v1/spots?limit=300",
+            "http://www.dxsummit.fi/api/v1/spots?limit=300",
+        };
+
+        private static readonly string[] BandNames = { "Alle (0-30 MHz)", "160 m", "80 m", "60 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m", "10 m" };
+        private static readonly decimal[,] BandRanges =
+        {
+            { 0m, 30000m }, { 1800m, 2000m }, { 3500m, 3800m }, { 5250m, 5450m }, { 7000m, 7300m }, { 10100m, 10150m },
+            { 14000m, 14350m }, { 18068m, 18168m }, { 21000m, 21450m }, { 24890m, 24990m }, { 28000m, 29700m },
+        };
+
+        private readonly MainForm _main;
+        private readonly DataGridView _grid;
+        private readonly ComboBox _cmbBand;
+        private readonly Label _lblInfo;
+        private readonly Timer _timer;
+        private List<DxSpot> _spots = new List<DxSpot>();
+        private bool _busy;
+
+        public DxClusterView(MainForm main)
+        {
+            _main = main;
+            BackColor = Theme.Bg;
+            ForeColor = Theme.Text;
+            Font = new Font("Segoe UI", 9f);
+
+            var head = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 30, BackColor = Theme.Header, Padding = new Padding(4, 0, 0, 0), WrapContents = false };
+            head.Controls.Add(new Label { Text = "DX-cluster (DXSummit)", AutoSize = true, ForeColor = Theme.Title, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), Margin = new Padding(2, 7, 8, 0) });
+            _cmbBand = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 120, Margin = new Padding(4, 4, 0, 0) };
+            _cmbBand.Items.AddRange(BandNames);
+            _cmbBand.SelectedIndex = 0;
+            _cmbBand.SelectedIndexChanged += (s, e) => Fill();
+            head.Controls.Add(_cmbBand);
+            var btn = Theme.SmallButton("Vernieuwen", 84);
+            btn.Click += async (s, e) => await RefreshAsync();
+            head.Controls.Add(btn);
+
+            _lblInfo = new Label { Dock = DockStyle.Bottom, Height = 20, ForeColor = Theme.Dim, Padding = new Padding(6, 3, 0, 0), Font = new Font("Segoe UI", 8f),
+                                   Text = "Dubbelklik op een spot om af te stemmen; rechtsklik om te loggen." };
+
+            _grid = new DataGridView { Dock = DockStyle.Fill };
+            Theme.StyleGrid(_grid);
+            _grid.Columns.Add("tijd", "UTC");
+            _grid.Columns.Add("khz", "kHz");
+            _grid.Columns.Add("dx", "DX");
+            _grid.Columns.Add("land", "Land");
+            _grid.Columns.Add("info", "Info");
+            _grid.Columns.Add("de", "Spotter");
+            _grid.Columns["tijd"].Width = 44;
+            _grid.Columns["khz"].Width = 72;
+            _grid.Columns["khz"].DefaultCellStyle.Format = "0.0";
+            _grid.Columns["khz"].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
+            _grid.Columns["dx"].Width = 80;
+            _grid.Columns["dx"].DefaultCellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            _grid.Columns["land"].Width = 150;
+            _grid.Columns["info"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+            _grid.Columns["de"].Width = 80;
+            _grid.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) TuneSelected(false); };
+            _grid.CellMouseDown += (s, e) =>
+            {
+                if (e.Button == MouseButtons.Right && e.RowIndex >= 0)
+                {
+                    _grid.ClearSelection();
+                    _grid.Rows[e.RowIndex].Selected = true;
+                }
+            };
+            var menu = new ContextMenuStrip();
+            menu.Items.Add("Afstemmen", null, (s, e) => TuneSelected(false));
+            menu.Items.Add("Afstemmen en loggen...", null, (s, e) => TuneSelected(true));
+            menu.Items.Add("Roepnaam kopi\u00EBren", null, (s, e) =>
+            {
+                var sp = Selected();
+                if (sp != null) { try { Clipboard.SetText(sp.Dx); } catch (Exception) { } }
+            });
+            _grid.ContextMenuStrip = menu;
+
+            Controls.Add(_grid);
+            Controls.Add(head);
+            Controls.Add(_lblInfo);
+
+            _timer = new Timer { Interval = 60 * 1000 };
+            _timer.Tick += async (s, e) => await RefreshAsync();
+            Load += async (s, e) => { _timer.Start(); await RefreshAsync(); };
+        }
+
+        public async Task RefreshAsync()
+        {
+            if (_busy) return;
+            _busy = true;
+            string json = null;
+            Exception last = null;
+            foreach (var url in Urls)
+            {
+                try
+                {
+                    using (var wc = new WebClient())
+                    {
+                        wc.Encoding = Encoding.UTF8;
+                        wc.Headers.Add("User-Agent", "SdrTwente-Ontvanger");
+                        json = await wc.DownloadStringTaskAsync(new Uri(url + "&refresh=" + DateTime.UtcNow.Ticks / 10000000L));
+                    }
+                    break;
+                }
+                catch (Exception ex) { last = ex; }
+            }
+
+            if (json == null)
+            {
+                _lblInfo.Text = "DX-cluster niet bereikbaar: " + (last != null ? last.Message : "?");
+                _busy = false;
+                return;
+            }
+
+            try
+            {
+                var list = new List<DxSpot>();
+                var ser = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+                var arr = ser.DeserializeObject(json) as object[];
+                if (arr != null)
+                {
+                    foreach (var o in arr)
+                    {
+                        var d = o as Dictionary<string, object>;
+                        if (d == null) continue;
+                        var sp = new DxSpot();
+                        object v;
+                        if (d.TryGetValue("frequency", out v) && v != null) sp.Khz = Convert.ToDecimal(v, CultureInfo.InvariantCulture);
+                        if (sp.Khz <= 0 || sp.Khz > 30000) continue;   // buiten het bereik van de WebSDR
+                        if (d.TryGetValue("dx_call", out v) && v != null) sp.Dx = v.ToString();
+                        if (d.TryGetValue("de_call", out v) && v != null) sp.Spotter = v.ToString();
+                        if (d.TryGetValue("dx_country", out v) && v != null) sp.Country = v.ToString();
+                        if (d.TryGetValue("info", out v) && v != null) sp.Info = v.ToString();
+                        DateTime t;
+                        if (d.TryGetValue("time", out v) && v != null &&
+                            DateTime.TryParse(v.ToString(), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out t))
+                            sp.Utc = t;
+                        list.Add(sp);
+                    }
+                }
+                _spots = list.OrderByDescending(s => s.Utc).ToList();
+                Fill();
+            }
+            catch (Exception ex)
+            {
+                _lblInfo.Text = "Kon de spots niet lezen: " + ex.Message;
+            }
+            _busy = false;
+        }
+
+        private void Fill()
+        {
+            int bi = Math.Max(0, _cmbBand.SelectedIndex);
+            decimal lo = BandRanges[bi, 0], hi = BandRanges[bi, 1];
+
+            string keepDx = null;
+            var cur = Selected();
+            if (cur != null) keepDx = cur.Dx + "|" + cur.Khz;
+            int firstRow = _grid.FirstDisplayedScrollingRowIndex;
+
+            _grid.Rows.Clear();
+            int n = 0;
+            foreach (var s in _spots)
+            {
+                if (s.Khz < lo || s.Khz > hi) continue;
+                int i = _grid.Rows.Add(s.Utc == DateTime.MinValue ? "" : s.Utc.ToString("HH:mm"), s.Khz, s.Dx, s.Country, s.Info, s.Spotter);
+                _grid.Rows[i].Tag = s;
+                if (keepDx != null && keepDx == s.Dx + "|" + s.Khz) { _grid.ClearSelection(); _grid.Rows[i].Selected = true; }
+                if (++n >= 200) break;
+            }
+            if (keepDx == null) _grid.ClearSelection();
+            if (firstRow > 0 && firstRow < _grid.Rows.Count) { try { _grid.FirstDisplayedScrollingRowIndex = firstRow; } catch (Exception) { } }
+            _lblInfo.Text = n + " spots  |  bijgewerkt " + DateTime.UtcNow.ToString("HH:mm") + " UTC  |  dubbelklik = afstemmen, rechtsklik = loggen";
+        }
+
+        private DxSpot Selected()
+        {
+            if (_grid.SelectedRows.Count == 0) return null;
+            return _grid.SelectedRows[0].Tag as DxSpot;
+        }
+
+        private void TuneSelected(bool log)
+        {
+            var s = Selected();
+            if (s == null) return;
+            string mode = GuessMode(s.Khz, s.Info);
+            _main.TuneTo(s.Khz, mode);
+            if (log) _main.LogStation(this, s.Khz, mode, s.Dx, s.Country, s.Info + (s.Spotter.Length > 0 ? " (spot door " + s.Spotter + ")" : ""));
+        }
+
+        // DXSummit geeft geen mode mee: afleiden uit de info-tekst of het bandplan.
+        public static string GuessMode(decimal khz, string info)
+        {
+            var tokens = new HashSet<string>(
+                (info ?? "").ToUpperInvariant().Split(new[] { ' ', ',', ';', '.', '/', '-', '(', ')', ':', '!' }, StringSplitOptions.RemoveEmptyEntries));
+            if (tokens.Contains("CW")) return "cw";
+            foreach (var dig in new[] { "FT8", "FT4", "RTTY", "PSK", "PSK31", "PSK63", "JS8", "DIGI", "JT65", "JT9", "SSTV", "OLIVIA", "MFSK", "VARAC", "FT8/FT4" })
+                if (tokens.Contains(dig)) return "usb";
+            if (tokens.Contains("LSB")) return "lsb";
+            if (tokens.Contains("USB")) return "usb";
+            if (tokens.Contains("AM")) return "am";
+            if (tokens.Contains("FM")) return "fm";
+            if (tokens.Contains("SSB")) return khz < 10000 ? "lsb" : "usb";
+
+            decimal[] ft8 = { 1840m, 3573m, 5357m, 7074m, 10136m, 14074m, 18100m, 21074m, 24915m, 28074m, 3575m, 7047.5m, 14080m, 21140m, 28180m };
+            foreach (var f in ft8) if (Math.Abs(khz - f) <= 3m) return "usb";
+
+            decimal[,] cw =
+            {
+                { 1800m, 1838m }, { 3500m, 3570m }, { 7000m, 7040m }, { 10100m, 10130m }, { 14000m, 14070m },
+                { 18068m, 18095m }, { 21000m, 21070m }, { 24890m, 24915m }, { 28000m, 28070m },
+            };
+            for (int i = 0; i < cw.GetLength(0); i++)
+                if (khz >= cw[i, 0] && khz < cw[i, 1]) return "cw";
+
+            if (khz >= 5250m && khz <= 5450m) return "usb";
+            if (khz < 1800m) return "am";
+            return khz < 10000m ? "lsb" : "usb";
+        }
+    }
+
+    // ======================================================================
+    // Hulpvenster met een eigen webpagina (SSTV en FT8/FT4).
+    // De decoders draaien in sstv.html / ft8.html; audio komt van de WebSDR-aftap.
+    // ======================================================================
+    public class ToolForm : Form
+    {
+        private readonly MainForm _main;
+        private readonly WebView2 _web;
+        private readonly string _htmlFile;
+        private readonly string _envFolder;
+        private string _saveDir;
+        private bool _ready;
+
+        public static string SstvDir
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "SDR Twente SSTV"); }
+        }
+        public static string CwDir
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "SDR Twente CW"); }
+        }
+        public static string FaxDir
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "SDR Twente Weerfax"); }
+        }
+        public static string Ft8Dir
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "SDR Twente FT8"); }
+        }
+
+        public ToolForm(MainForm main, Icon icon, string title, string htmlFile, string envFolder, string saveDir)
+        {
+            _main = main;
+            _htmlFile = htmlFile;
+            _envFolder = envFolder;
+            _saveDir = saveDir;
+            try
+            {
+                if (File.Exists(DirSettingFile))
+                {
+                    string d = File.ReadAllText(DirSettingFile).Trim();
+                    if (d.Length > 0 && Directory.Exists(d)) _saveDir = d;
+                }
+            }
+            catch (Exception) { }
+            Text = title + " - " + AppInfo.Title;
+            Size = new Size(1100, 780);
+            MinimumSize = new Size(640, 480);
+            StartPosition = FormStartPosition.CenterScreen;
+            if (icon != null) Icon = icon;
+            BackColor = Color.FromArgb(28, 31, 38);
+
+            _web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(28, 31, 38) };
+            Controls.Add(_web);
+            Load += async (s, e) => await InitAsync();
+        }
+
+        private string DirSettingFile
+        {
+            get { return Path.Combine(Util.DataDir, "map-" + _envFolder + ".txt"); }
+        }
+
+        private static string UniquePath(string dir, string name, string ext)
+        {
+            string p = Path.Combine(dir, name + ext);
+            for (int i = 2; File.Exists(p) && i < 1000; i++) p = Path.Combine(dir, name + "_" + i + ext);
+            return p;
+        }
+
+        private void ChooseDir()
+        {
+            using (var dlg = new FolderBrowserDialog())
+            {
+                dlg.Description = "Kies de map waarin de afbeeldingen worden opgeslagen (ook bij automatisch opslaan):";
+                dlg.ShowNewFolderButton = true;
+                try { Directory.CreateDirectory(_saveDir); dlg.SelectedPath = _saveDir; } catch (Exception) { }
+                if (dlg.ShowDialog(this) != DialogResult.OK || string.IsNullOrEmpty(dlg.SelectedPath)) return;
+                _saveDir = dlg.SelectedPath;
+                try
+                {
+                    Directory.CreateDirectory(Util.DataDir);
+                    File.WriteAllText(DirSettingFile, _saveDir);
+                }
+                catch (Exception) { }
+                Post("dir:" + _saveDir);
+                Post("info:Afbeeldingen worden voortaan opgeslagen in: " + _saveDir);
+            }
+        }
+
+        private void DeleteFile(string path)
+        {
+            try
+            {
+                string full = Path.GetFullPath(path);
+                string ext = Path.GetExtension(full).ToLowerInvariant();
+                if (!File.Exists(full) || (ext != ".png" && ext != ".jpg" && ext != ".jpeg")) return;
+                if (MessageBox.Show(this, "Het plaatje is uit de lijst gehaald.\n\nOok het opgeslagen bestand naar de Prullenbak verplaatsen?\n\n" + full,
+                        "Plaatje weggooien", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(full,
+                    Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
+                    Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+                Post("info:Bestand naar de Prullenbak verplaatst: " + full);
+            }
+            catch (Exception ex)
+            {
+                Post("info:Verwijderen mislukt: " + ex.Message);
+            }
+        }
+
+        private async Task InitAsync()
+        {
+            try
+            {
+                var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Util.DataDir, _envFolder));
+                await _web.EnsureCoreWebView2Async(env);
+                _web.CoreWebView2.Settings.IsStatusBarEnabled = false;
+                _web.CoreWebView2.WebMessageReceived += OnMessage;
+                _web.CoreWebView2.NavigationCompleted += (s, e) =>
+                {
+                    _ready = e.IsSuccess;
+                    if (_ready) Post("dir:" + _saveDir);
+                };
+                string html = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, _htmlFile);
+                if (File.Exists(html))
+                    _web.CoreWebView2.Navigate(new Uri(html).AbsoluteUri);
+                else
+                    _web.CoreWebView2.NavigateToString("<body style='background:#1c1f26;color:#ddd;font-family:Segoe UI'>" +
+                        "<h3>" + _htmlFile + " ontbreekt</h3><p>Voer het installatiebestand opnieuw uit.</p></body>");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Venster kon niet starten: " + ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        // audio van de WebSDR doorgeven: "<tag>:<samplefrequentie>:<base64>"
+        public void PushAudio(string msg)
+        {
+            if (!_ready || IsDisposed) return;
+            try { _web.CoreWebView2.PostWebMessageAsString(msg); } catch (Exception) { }
+        }
+
+        private void Post(string msg)
+        {
+            try { if (_ready) _web.CoreWebView2.PostWebMessageAsString(msg); } catch (Exception) { }
+        }
+
+        private static byte[] DataUrlBytes(string dataUrl)
+        {
+            int i = dataUrl.IndexOf("base64,", StringComparison.Ordinal);
+            return Convert.FromBase64String(i >= 0 ? dataUrl.Substring(i + 7) : dataUrl);
+        }
+
+        private static string SafeName(string name)
+        {
+            foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
+            return name.Length == 0 ? "bestand" : name;
+        }
+
+        private void OnMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
+        {
+            string m;
+            try { m = e.TryGetWebMessageAsString(); } catch (Exception) { return; }
+            if (m == null) return;
+
+            if (m.StartsWith("save:") || m.StartsWith("autosave:"))
+            {
+                bool auto = m.StartsWith("autosave:");
+                string rest = m.Substring(auto ? 9 : 5);
+                int bar = rest.IndexOf('|');
+                if (bar < 0) return;
+                string name = SafeName(rest.Substring(0, bar));
+                byte[] png;
+                try { png = DataUrlBytes(rest.Substring(bar + 1)); } catch (Exception) { return; }
+                try
+                {
+                    Directory.CreateDirectory(_saveDir);
+                    if (auto)
+                    {
+                        string path = UniquePath(_saveDir, name, ".png");
+                        File.WriteAllBytes(path, png);
+                        Post("autosaved:" + rest.Substring(0, bar) + "|" + path);
+                        return;
+                    }
+                    using (var dlg = new SaveFileDialog())
+                    {
+                        dlg.Title = "Afbeelding opslaan";
+                        dlg.InitialDirectory = _saveDir;
+                        dlg.FileName = name + ".png";
+                        dlg.Filter = "PNG-afbeelding (*.png)|*.png|JPEG-afbeelding (*.jpg)|*.jpg";
+                        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                        if (dlg.FilterIndex == 2 || dlg.FileName.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase))
+                        {
+                            using (var ms = new MemoryStream(png))
+                            using (var img = Image.FromStream(ms))
+                                img.Save(dlg.FileName, System.Drawing.Imaging.ImageFormat.Jpeg);
+                        }
+                        else File.WriteAllBytes(dlg.FileName, png);
+                        Post("saved:" + dlg.FileName);
+                    }
+                }
+                catch (Exception ex) { Post("info:Opslaan mislukt: " + ex.Message); }
+            }
+            else if (m.StartsWith("savetext:"))
+            {
+                string rest = m.Substring(9);
+                int bar = rest.IndexOf('|');
+                if (bar < 0) return;
+                try
+                {
+                    Directory.CreateDirectory(_saveDir);
+                    using (var dlg = new SaveFileDialog())
+                    {
+                        dlg.Title = "Lijst opslaan";
+                        dlg.InitialDirectory = _saveDir;
+                        dlg.FileName = SafeName(rest.Substring(0, bar)) + ".txt";
+                        dlg.Filter = "Tekstbestand (*.txt)|*.txt";
+                        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                        File.WriteAllText(dlg.FileName, rest.Substring(bar + 1), new UTF8Encoding(true));
+                        Post("info:Opgeslagen: " + dlg.FileName);
+                    }
+                }
+                catch (Exception ex) { Post("info:Opslaan mislukt: " + ex.Message); }
+            }
+            else if (m.StartsWith("tune:"))
+            {
+                string[] p = m.Split(':');
+                decimal khz;
+                if (p.Length >= 3 && decimal.TryParse(p[1], NumberStyles.Float, Util.Inv, out khz))
+                {
+                    _main.TuneTo(khz, p[2]);
+                    Post("info:Afgestemd op " + Util.Khz(khz) + " kHz " + Util.ModeLabel(p[2]) + ".");
+                }
+            }
+            else if (m.StartsWith("log:"))
+            {
+                // log:<audio-Hz>|<FT8/FT4>|<roepnaam>|<signaal>|<bericht>
+                string[] p = m.Substring(4).Split(new[] { '|' }, 5);
+                if (p.Length < 5) return;
+                int hz;
+                int.TryParse(p[0], NumberStyles.Integer, Util.Inv, out hz);
+                decimal khz = _main.CurrentKhz + hz / 1000m;     // USB: kiesfrequentie + audiotoon
+                _main.LogStation(this, Math.Round(khz, 2), _main.CurrentMode, p[2], "", p[4], p[3]);
+            }
+            else if (m == "choosedir")
+            {
+                ChooseDir();
+            }
+            else if (m.StartsWith("delete:"))
+            {
+                DeleteFile(m.Substring(7));
+            }
+            else if (m == "opendir")
+            {
+                try
+                {
+                    Directory.CreateDirectory(_saveDir);
+                    System.Diagnostics.Process.Start("explorer.exe", "\"" + _saveDir + "\"");
+                }
+                catch (Exception) { }
+            }
+        }
+    }
+
+    // ======================================================================
+    // Hoofdvenster
+    // ======================================================================
+    public class MainForm : Form
+    {
+        private const string BaseUrl = "http://websdr.ewi.utwente.nl:8901/";
+        private const int MemoryCount = 16;
+        private static readonly CultureInfo Inv = Util.Inv;
+        private static readonly string[] Modes = Util.Modes;
+
+        private static readonly Preset[] Presets =
+        {
+            new Preset("BBC Radio 4 - 198 kHz AM",      198.0,  "am"),
+            new Preset("Lange golf NDB - 300 kHz CW",   300.0,  "cw"),
+            new Preset("Middengolf - 747 kHz AM",       747.0,  "am"),
+            new Preset("160 m - 1840 kHz LSB",         1840.0,  "lsb"),
+            new Preset("80 m - 3650 kHz LSB",          3650.0,  "lsb"),
+            new Preset("80 m FT8 - 3573 kHz USB",      3573.0,  "usb"),
+            new Preset("60 m - 5360 kHz USB",          5360.0,  "usb"),
+            new Preset("49 m omroep - 6070 kHz AM",    6070.0,  "am"),
+            new Preset("40 m - 7100 kHz LSB",          7100.0,  "lsb"),
+            new Preset("40 m FT8 - 7074 kHz USB",      7074.0,  "usb"),
+            new Preset("41 m omroep - 7300 kHz AM",    7300.0,  "am"),
+            new Preset("31 m omroep - 9500 kHz AM",    9500.0,  "am"),
+            new Preset("Tijdsein - 10000 kHz AM",     10000.0,  "am"),
+            new Preset("30 m CW - 10110 kHz",         10110.0,  "cw"),
+            new Preset("20 m - 14200 kHz USB",        14200.0,  "usb"),
+            new Preset("20 m FT8 - 14074 kHz USB",    14074.0,  "usb"),
+            new Preset("17 m - 18130 kHz USB",        18130.0,  "usb"),
+            new Preset("15 m - 21250 kHz USB",        21250.0,  "usb"),
+            new Preset("CB 27 MHz - 27185 kHz FM",    27185.0,  "fm"),
+            new Preset("10 m - 28500 kHz USB",        28500.0,  "usb"),
+        };
+
+        private static readonly string[] StepNames = { "10 Hz", "100 Hz", "500 Hz", "1 kHz", "5 kHz", "9 kHz", "10 kHz", "100 kHz" };
+        private static readonly decimal[] StepValues = { 0.01m, 0.1m, 0.5m, 1m, 5m, 9m, 10m, 100m };
+
+        private static readonly Color BgDark = Color.FromArgb(32, 36, 44);
+        private static readonly Color BtnDark = Color.FromArgb(55, 60, 72);
+        private static readonly Color Accent = Color.FromArgb(30, 110, 200);
+        private static readonly Color Orange = Color.FromArgb(215, 120, 30);
+
+        private WebView2 _web;
+        private Button _btnPower;
+        private NumericUpDown _numFreq;
+        private Label _lblFreqDisplay;
+        private Label _lblUtc;
+        private Label _lblStatus;
+        private ComboBox _cmbPreset;
+        private ComboBox _cmbStep;
+        private CheckBox _chkMute;
+        private CheckBox _chkShowSite;
+        private CheckBox _chkCrop;
+        private NumericUpDown _numCropTop;
+        private NumericUpDown _numCropBottom;
+        private Button _btnSquelch;
+        private Button _btnRec;
+        private bool _squelchOn;
+        private Timer _cropTimer;
+        private bool _recording;
+        private FileStream _recStream;
+        private string _recPath;
+        private bool _recWav;
+        private int _recRate = 48000;
+        private long _recBytes;
+        private DateTime _recStart;
+        private Timer _recTimer;
+        private Timer _recEndTimer;
+        private SplitContainer _rightSplit;
+        private HfConditionsView _hf;
+        private HelpForm _helpForm;
+        private ToolForm _sstvForm;
+        private ToolForm _ft8Form;
+        private ToolForm _cwForm;
+        private ToolForm _faxForm;
+        private DxClusterView _dx;
+        private RadioButton[] _modeButtons;
+        private SplitContainer _split;
+        private TuningKnob _knob;
+        private Button _btnSave;
+        private Button[] _memButtons;
+        private ToolTip _tips;
+        private LogbookForm _logForm;
+
+        private Timer _pollTimer;
+        private Timer _tuneTimer;
+        private Timer _clockTimer;
+
+        private readonly MemorySlot[] _memories = new MemorySlot[MemoryCount];
+        private bool _storeMode;
+        private bool _receiverOn;
+        private bool _webReady;
+        private bool _pageLoaded;
+        private bool _updatingFromPage;
+        private bool _polling;
+        private DateTime _lastUserChange = DateTime.MinValue;
+        private string _currentMode = "am";
+
+        public MainForm()
+        {
+            Text = AppInfo.Title;
+            MinimumSize = new Size(360, 700);
+            Size = new Size(1440, 920);
+            StartPosition = FormStartPosition.CenterScreen;
+            Font = new Font("Segoe UI", 9.5f);
+            KeyPreview = true;
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+
+            for (int i = 0; i < MemoryCount; i++) _memories[i] = new MemorySlot();
+            _tips = new ToolTip();
+
+            BuildUi();
+            LoadSettings();
+            UpdateSquelchButton();
+            LoadMemories();
+            LoadAudioSettings();
+            Logbook.Load();
+            RefreshMemoryButtons();
+
+            _pollTimer = new Timer();
+            _pollTimer.Interval = 700;
+            _pollTimer.Tick += async (s, e) =>
+            {
+                if (_polling) return;
+                _polling = true;
+                try { await PollPageAsync(); }
+                finally { _polling = false; }
+            };
+
+            // Bundelt snelle draaibewegingen tot maximaal ~7 afstemopdrachten per seconde
+            _tuneTimer = new Timer();
+            _tuneTimer.Interval = 150;
+            _tuneTimer.Tick += async (s, e) =>
+            {
+                _tuneTimer.Stop();
+                await TuneAsync();
+            };
+
+            _clockTimer = new Timer();
+            _clockTimer.Interval = 1000;
+            _clockTimer.Tick += (s, e) => { _lblUtc.Text = "UTC " + DateTime.UtcNow.ToString("yyyy-MM-dd  HH:mm:ss", Inv); };
+            _clockTimer.Start();
+
+            _cropTimer = new Timer { Interval = 700 };
+            _cropTimer.Tick += async (s, e) => { _cropTimer.Stop(); await ApplyCropAsync(); };
+
+            _recTimer = new Timer { Interval = 1000 };
+            _recTimer.Tick += (s, e) => UpdateRecButton();
+            _recEndTimer = new Timer { Interval = 3000 };
+            _recEndTimer.Tick += (s, e) => { _recEndTimer.Stop(); FinishRecording(true); };
+
+            Shown += (s, e) =>
+            {
+                using (var n = new StartupNotice(Icon)) n.ShowDialog(this);
+                if (Updater.AutoCheck)
+                {
+                    var t = new Timer { Interval = 4000 };
+                    t.Tick += async (s2, e2) => { t.Stop(); t.Dispose(); await Updater.CheckAsync(this, true); };
+                    t.Start();
+                }
+            };
+
+            Load += async (s, e) =>
+            {
+                try { _split.SplitterDistance = 320; } catch (Exception) { }
+                // waterval: iets meer dan een kwart van de hoogte; daaronder propagatie en DX-cluster
+                try { _rightSplit.SplitterDistance = (int)(_rightSplit.Height * 0.28); } catch (Exception) { }
+                try { _rightSplit.Panel2MinSize = 120; _rightSplit.Panel1MinSize = 120; } catch (Exception) { }
+                await InitWebViewAsync();
+            };
+            FormClosing += (s, e) =>
+            {
+                if (_recording) FinishRecording(false);
+                SaveSettings();
+                SaveAudioSettings();
+                SaveMemories();
+            };
+            KeyDown += OnFormKeyDown;
+        }
+
+        // ------------------------------------------------------------------
+        // Publieke functies (gebruikt door het logboekvenster)
+        // ------------------------------------------------------------------
+        public decimal CurrentKhz { get { return _numFreq.Value; } }
+        public string CurrentMode { get { return _currentMode; } }
+
+        public async void TuneTo(decimal khz, string mode)
+        {
+            if (khz < _numFreq.Minimum) khz = _numFreq.Minimum;
+            if (khz > _numFreq.Maximum) khz = _numFreq.Maximum;
+            _updatingFromPage = true;
+            _numFreq.Value = khz;
+            if (Array.IndexOf(Modes, mode) >= 0) { _currentMode = mode; SelectModeButton(mode); }
+            _updatingFromPage = false;
+            _lastUserChange = DateTime.Now;
+            if (!_receiverOn) SetStatus("Ingesteld op " + Util.Khz(khz) + " kHz. Zet de ontvanger aan om te luisteren.");
+            await TuneAsync();
+        }
+
+        public void LogCurrentStation(IWin32Window owner)
+        {
+            LogStation(owner, _numFreq.Value, _currentMode, "", "", "");
+        }
+
+        public void LogStation(IWin32Window owner, decimal khz, string mode, string station, string land, string note, string signaal = "")
+        {
+            var entry = new LogEntry
+            {
+                Utc = DateTime.UtcNow,
+                Khz = khz,
+                Mode = mode,
+                Station = station ?? "",
+                Land = land ?? "",
+                Opmerking = note ?? "",
+                Signaal = signaal ?? "",
+            };
+            using (var d = new LogEntryDialog(entry, true))
+            {
+                if (d.ShowDialog(owner ?? this) == DialogResult.OK)
+                {
+                    Logbook.Entries.Add(entry);
+                    try
+                    {
+                        Logbook.Save();
+                        SetStatus("Gelogd: " + Util.Khz(entry.Khz) + " kHz " + Util.ModeLabel(entry.Mode) +
+                                  (entry.Station.Length > 0 ? " - " + entry.Station : "") + ".");
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(this, "Logboek opslaan mislukt: " + ex.Message, "Fout",
+                            MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
+                }
+            }
+        }
+
+        private async Task OpenSstvAsync()
+        {
+            if (_sstvForm == null || _sstvForm.IsDisposed)
+            {
+                _sstvForm = new ToolForm(this, Icon, "SSTV-ontvangst", "sstv.html", "WebView2-sstv", ToolForm.SstvDir);
+                _sstvForm.FormClosed += async (s, e) =>
+                {
+                    _sstvForm = null;
+                    if (_webReady && _pageLoaded) await RunJsAsync("window.__sdrFeed ? window.__sdrFeed('sstv', false) : ''");
+                };
+                _sstvForm.Show();
+            }
+            else
+            {
+                if (_sstvForm.WindowState == FormWindowState.Minimized) _sstvForm.WindowState = FormWindowState.Normal;
+                _sstvForm.Activate();
+            }
+            await EnableSstvFeedAsync();
+            if (!_receiverOn) SetStatus("SSTV-venster geopend. Zet de ontvanger aan en stem af op een SSTV-frequentie.");
+        }
+
+        private async Task EnableSstvFeedAsync()
+        {
+            if (!_webReady || !_pageLoaded) return;
+            if (_sstvForm != null) await RunJsAsync("window.__sdrFeed ? window.__sdrFeed('sstv', true) : 'noscript'");
+            if (_ft8Form != null) await RunJsAsync("window.__sdrFeed ? window.__sdrFeed('ft8', true) : 'noscript'");
+            if (_cwForm != null) await RunJsAsync("window.__sdrFeed ? window.__sdrFeed('cw', true) : 'noscript'");
+            if (_faxForm != null) await RunJsAsync("window.__sdrFeed ? window.__sdrFeed('fax', true) : 'noscript'");
+        }
+
+        private async Task OpenCwAsync()
+        {
+            if (_cwForm == null || _cwForm.IsDisposed)
+            {
+                _cwForm = new ToolForm(this, Icon, "CW-decoder", "cw.html", "WebView2-cw", ToolForm.CwDir);
+                _cwForm.Size = new Size(1100, 700);
+                _cwForm.FormClosed += async (s, e) =>
+                {
+                    _cwForm = null;
+                    if (_webReady && _pageLoaded) await RunJsAsync("window.__sdrFeed ? window.__sdrFeed('cw', false) : ''");
+                };
+                _cwForm.Show();
+            }
+            else
+            {
+                if (_cwForm.WindowState == FormWindowState.Minimized) _cwForm.WindowState = FormWindowState.Normal;
+                _cwForm.Activate();
+            }
+            await EnableSstvFeedAsync();
+            if (!_receiverOn) SetStatus("CW-venster geopend. Zet de ontvanger aan en stem af op een telegrafiesignaal (mode CW).");
+        }
+
+        private async Task OpenFaxAsync()
+        {
+            if (_faxForm == null || _faxForm.IsDisposed)
+            {
+                _faxForm = new ToolForm(this, Icon, "Weerfax", "fax.html", "WebView2-fax", ToolForm.FaxDir);
+                _faxForm.FormClosed += async (s, e) =>
+                {
+                    _faxForm = null;
+                    if (_webReady && _pageLoaded) await RunJsAsync("window.__sdrFeed ? window.__sdrFeed('fax', false) : ''");
+                };
+                _faxForm.Show();
+            }
+            else
+            {
+                if (_faxForm.WindowState == FormWindowState.Minimized) _faxForm.WindowState = FormWindowState.Normal;
+                _faxForm.Activate();
+            }
+            await EnableSstvFeedAsync();
+            if (!_receiverOn) SetStatus("Weerfax-venster geopend. Zet de ontvanger aan en kies een weerfax-zender.");
+        }
+
+        private async Task OpenFt8Async()
+        {
+            if (_ft8Form == null || _ft8Form.IsDisposed)
+            {
+                _ft8Form = new ToolForm(this, Icon, "FT8 / FT4", "ft8.html", "WebView2-ft8", ToolForm.Ft8Dir);
+                _ft8Form.FormClosed += async (s, e) =>
+                {
+                    _ft8Form = null;
+                    if (_webReady && _pageLoaded) await RunJsAsync("window.__sdrFeed ? window.__sdrFeed('ft8', false) : ''");
+                };
+                _ft8Form.Show();
+            }
+            else
+            {
+                if (_ft8Form.WindowState == FormWindowState.Minimized) _ft8Form.WindowState = FormWindowState.Normal;
+                _ft8Form.Activate();
+            }
+            await EnableSstvFeedAsync();
+            if (!_receiverOn) SetStatus("FT8/FT4-venster geopend. Zet de ontvanger aan en stem af op een FT8-frequentie (USB).");
+        }
+
+        private void OpenHelp()
+        {
+            if (_helpForm == null || _helpForm.IsDisposed)
+            {
+                _helpForm = new HelpForm(Icon);
+                _helpForm.Show(this);
+            }
+            else
+            {
+                if (_helpForm.WindowState == FormWindowState.Minimized) _helpForm.WindowState = FormWindowState.Normal;
+                _helpForm.Activate();
+            }
+        }
+
+        private void OpenLogbook()
+        {
+            if (_logForm == null || _logForm.IsDisposed)
+            {
+                _logForm = new LogbookForm(this);
+                _logForm.Show(this);
+            }
+            else
+            {
+                if (_logForm.WindowState == FormWindowState.Minimized) _logForm.WindowState = FormWindowState.Normal;
+                _logForm.Activate();
+            }
+        }
+
+        private void OnFormKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.F1) { OpenHelp(); e.Handled = true; }
+            else if (e.KeyCode == Keys.F2) { LogCurrentStation(this); e.Handled = true; }
+            else if (e.KeyCode == Keys.F3) { OpenLogbook(); e.Handled = true; }
+            else if (e.KeyCode == Keys.F4) { OpenSstvAsync(); e.Handled = true; }
+            else if (e.KeyCode == Keys.F5) { OpenFt8Async(); e.Handled = true; }
+            else if (e.KeyCode == Keys.F6) { OpenCwAsync(); e.Handled = true; }
+            else if (e.KeyCode == Keys.F7) { OpenFaxAsync(); e.Handled = true; }
+            else if (e.Control && e.KeyCode == Keys.S) { SetStoreMode(!_storeMode); e.Handled = true; }
+            else if (e.KeyCode == Keys.Escape && _storeMode) { SetStoreMode(false); e.Handled = true; }
+        }
+
+        // ------------------------------------------------------------------
+        // Gebruikersinterface
+        // ------------------------------------------------------------------
+        private void BuildUi()
+        {
+            _split = new SplitContainer();
+            _split.Dock = DockStyle.Fill;
+            _split.FixedPanel = FixedPanel.Panel1;
+            _split.Panel1.BackColor = BgDark;
+            Controls.Add(_split);
+
+            // -- onderste deel: tabbladen ---------------------------------
+            var tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(5, 4) };
+            var tabMem = new TabPage("Geheugen") { BackColor = BgDark, ForeColor = Color.Gainsboro };
+            var tabFreq = new TabPage("Frequentie") { BackColor = BgDark, ForeColor = Color.Gainsboro };
+            var tabOpt = new TabPage("Opties") { BackColor = BgDark, ForeColor = Color.Gainsboro };
+            tabs.TabPages.Add(tabMem);
+            tabs.TabPages.Add(tabFreq);
+            tabs.TabPages.Add(tabOpt);
+            var tabAudio = new TabPage("Notch") { BackColor = BgDark, ForeColor = Color.Gainsboro };
+            tabs.TabPages.Add(tabAudio);
+            _split.Panel1.Controls.Add(tabs);
+
+            // -- bovenste deel: altijd zichtbaar --------------------------
+            var top = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Padding = new Padding(10, 10, 10, 4),
+                BackColor = BgDark,
+                ForeColor = Color.Gainsboro,
+            };
+            _split.Panel1.Controls.Add(top);
+
+            _btnPower = new Button
+            {
+                Text = "\u25B6  Ontvanger AAN",
+                Width = 238, Height = 52,
+                Font = new Font("Segoe UI", 13f, FontStyle.Bold),
+                BackColor = Color.FromArgb(40, 140, 70),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Margin = new Padding(0, 0, 4, 0),
+            };
+            _btnPower.FlatAppearance.BorderSize = 0;
+            _btnPower.Click += (s, e) => TogglePower();
+            var btnHelp = new Button
+            {
+                Text = "?", Width = 48, Height = 52,
+                Font = new Font("Segoe UI", 16f, FontStyle.Bold),
+                BackColor = Color.FromArgb(55, 60, 72), ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat, Margin = Padding.Empty,
+            };
+            btnHelp.FlatAppearance.BorderSize = 0;
+            btnHelp.Click += (s, e) => OpenHelp();
+            _tips.SetToolTip(btnHelp, "Help en uitleg (F1)");
+            var powerRow = new FlowLayoutPanel { Width = 290, Height = 52, Margin = new Padding(0, 0, 0, 8) };
+            powerRow.Controls.Add(_btnPower);
+            powerRow.Controls.Add(btnHelp);
+            top.Controls.Add(powerRow);
+
+            _lblFreqDisplay = new Label
+            {
+                Width = 290, Height = 46,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Font = new Font("Consolas", 18f, FontStyle.Bold),
+                BackColor = Color.Black,
+                ForeColor = Color.FromArgb(80, 255, 120),
+                Margin = Padding.Empty,
+            };
+            top.Controls.Add(_lblFreqDisplay);
+
+            _lblUtc = new Label
+            {
+                Width = 290, Height = 20,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Font = new Font("Consolas", 9f),
+                BackColor = Color.Black,
+                ForeColor = Color.FromArgb(120, 160, 130),
+                Margin = new Padding(0, 0, 0, 6),
+                Text = "UTC",
+            };
+            top.Controls.Add(_lblUtc);
+
+            // draaiknop + stapgrootte
+            var knobRow = new FlowLayoutPanel { Width = 290, Height = 154, Margin = Padding.Empty };
+            _knob = new TuningKnob { Margin = new Padding(0, 0, 8, 0), BackColor = BgDark };
+            _knob.Stepped += (s, n) => StepFrequency(n);
+            _tips.SetToolTip(_knob, "Draai met de muis (slepen), het scrollwiel of de pijltjestoetsen.");
+            knobRow.Controls.Add(_knob);
+
+            var knobSide = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, Width = 128, Height = 150, Margin = Padding.Empty };
+            knobSide.Controls.Add(new Label { Text = "Stapgrootte", Width = 124, Height = 20, ForeColor = Color.FromArgb(150, 190, 255), Margin = new Padding(0, 14, 0, 0) });
+            _cmbStep = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 124 };
+            _cmbStep.Items.AddRange(StepNames);
+            _cmbStep.SelectedIndex = 3;
+            knobSide.Controls.Add(_cmbStep);
+            var fine = new FlowLayoutPanel { Width = 128, Height = 36, Margin = new Padding(0, 6, 0, 0) };
+            var bDown = MakeButton("<", 58); bDown.Margin = new Padding(0, 0, 4, 0);
+            var bUp = MakeButton(">", 58); bUp.Margin = Padding.Empty;
+            bDown.Click += (s, e) => StepFrequency(-1);
+            bUp.Click += (s, e) => StepFrequency(1);
+            fine.Controls.Add(bDown); fine.Controls.Add(bUp);
+            knobSide.Controls.Add(fine);
+            knobSide.Controls.Add(new Label { Text = "Draai, scroll of\ngebruik pijltjes", Width = 124, Height = 36, ForeColor = Color.Gray, Font = new Font("Segoe UI", 8f) });
+            knobRow.Controls.Add(knobSide);
+            top.Controls.Add(knobRow);
+
+            // modulatie
+            var modePanel = new FlowLayoutPanel { Width = 290, Height = 66, Margin = new Padding(0, 4, 0, 4) };
+            _modeButtons = new RadioButton[Modes.Length];
+            for (int i = 0; i < Modes.Length; i++)
+            {
+                string m = Modes[i];
+                var rb = new RadioButton
+                {
+                    Text = Util.ModeLabel(m),
+                    Appearance = Appearance.Button,
+                    TextAlign = ContentAlignment.MiddleCenter,
+                    Width = 90, Height = 28,
+                    Margin = new Padding(0, 0, 4, 4),
+                    FlatStyle = FlatStyle.Flat,
+                    BackColor = BtnDark,
+                    ForeColor = Color.White,
+                    Tag = m,
+                    Checked = (m == _currentMode),
+                };
+                rb.FlatAppearance.CheckedBackColor = Accent;
+                rb.CheckedChanged += async (s, e) =>
+                {
+                    var r = (RadioButton)s;
+                    if (!r.Checked || _updatingFromPage) return;
+                    _currentMode = (string)r.Tag;
+                    _lastUserChange = DateTime.Now;
+                    await TuneAsync();
+                };
+                _modeButtons[i] = rb;
+                modePanel.Controls.Add(rb);
+            }
+            top.Controls.Add(modePanel);
+
+            // logboekknoppen
+            var logRow = new FlowLayoutPanel { Width = 290, Height = 38, Margin = new Padding(0, 0, 0, 2) };
+            var btnLog = new Button
+            {
+                Text = "Station loggen (F2)",
+                Width = 176, Height = 34,
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Orange,
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                Margin = new Padding(0, 0, 4, 0),
+            };
+            btnLog.FlatAppearance.BorderSize = 0;
+            btnLog.Click += (s, e) => LogCurrentStation(this);
+            _tips.SetToolTip(btnLog, "Slaat frequentie, mode en tijd (UTC) automatisch op; jij vult station en opmerkingen in.");
+            var btnBook = MakeButton("Logboek (F3)", 108);
+            btnBook.Height = 34;
+            btnBook.Margin = Padding.Empty;
+            btnBook.Click += (s, e) => OpenLogbook();
+            logRow.Controls.Add(btnLog);
+            logRow.Controls.Add(btnBook);
+            top.Controls.Add(logRow);
+
+            var audioRow = new FlowLayoutPanel { Width = 290, Height = 38, Margin = new Padding(0, 2, 0, 2) };
+            _btnSquelch = new Button
+            {
+                Width = 108, Height = 34,
+                FlatStyle = FlatStyle.Flat, ForeColor = Color.White,
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                Margin = new Padding(0, 0, 4, 0),
+            };
+            _btnSquelch.FlatAppearance.BorderSize = 0;
+            _btnSquelch.Click += async (s, e) => await SetSquelchAsync(!_squelchOn, false);
+            _tips.SetToolTip(_btnSquelch, "Squelch: onderdrukt de ruis als er geen signaal is.");
+            _btnRec = new Button
+            {
+                Width = 176, Height = 34,
+                FlatStyle = FlatStyle.Flat, ForeColor = Color.White,
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                Margin = Padding.Empty,
+            };
+            _btnRec.FlatAppearance.BorderSize = 0;
+            _btnRec.Click += async (s, e) => await ToggleRecordAsync();
+            _tips.SetToolTip(_btnRec, "Neemt het geluid van de ontvanger op als MP3-bestand.");
+            audioRow.Controls.Add(_btnSquelch);
+            audioRow.Controls.Add(_btnRec);
+            top.Controls.Add(audioRow);
+
+            var digiRow = new FlowLayoutPanel { Width = 290, Height = 34, Margin = new Padding(0, 0, 0, 2) };
+            var btnSstv = new Button
+            {
+                Text = "SSTV-plaatjes (F4)", Width = 143, Height = 30,
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                BackColor = Color.FromArgb(90, 60, 130), ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 0, 4, 0),
+            };
+            btnSstv.FlatAppearance.BorderSize = 0;
+            btnSstv.Click += async (s, e) => await OpenSstvAsync();
+            _tips.SetToolTip(btnSstv, "SSTV-ontvangst: plaatjes ontvangen en opslaan");
+            var btnFt8 = new Button
+            {
+                Text = "FT8 / FT4 (F5)", Width = 143, Height = 30,
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                BackColor = Color.FromArgb(40, 110, 120), ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat, Margin = Padding.Empty,
+            };
+            btnFt8.FlatAppearance.BorderSize = 0;
+            btnFt8.Click += async (s, e) => await OpenFt8Async();
+            _tips.SetToolTip(btnFt8, "FT8- en FT4-berichten decoderen");
+            digiRow.Controls.Add(btnSstv);
+            digiRow.Controls.Add(btnFt8);
+            top.Controls.Add(digiRow);
+
+            var digiRow2 = new FlowLayoutPanel { Width = 290, Height = 34, Margin = new Padding(0, 0, 0, 2) };
+            var btnCw = new Button
+            {
+                Text = "CW-decoder (F6)", Width = 143, Height = 30,
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                BackColor = Color.FromArgb(120, 95, 40), ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 0, 4, 0),
+            };
+            btnCw.FlatAppearance.BorderSize = 0;
+            btnCw.Click += async (s, e) => await OpenCwAsync();
+            _tips.SetToolTip(btnCw, "Morse (CW) omzetten naar tekst");
+            var btnFax = new Button
+            {
+                Text = "Weerfax (F7)", Width = 143, Height = 30,
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                BackColor = Color.FromArgb(50, 90, 140), ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat, Margin = Padding.Empty,
+            };
+            btnFax.FlatAppearance.BorderSize = 0;
+            btnFax.Click += async (s, e) => await OpenFaxAsync();
+            _tips.SetToolTip(btnFax, "Weerkaarten (HF-FAX) ontvangen en opslaan");
+            digiRow2.Controls.Add(btnCw);
+            digiRow2.Controls.Add(btnFax);
+            top.Controls.Add(digiRow2);
+            UpdateSquelchButton();
+            UpdateRecButton();
+
+            // -- tabblad Geheugen -----------------------------------------
+            var memPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(6), AutoScroll = true };
+            _btnSave = new Button
+            {
+                Text = "SAVE  (opslaan in geheugen)",
+                Width = 284, Height = 34,
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Accent,
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                Margin = new Padding(0, 0, 0, 6),
+            };
+            _btnSave.FlatAppearance.BorderSize = 0;
+            _btnSave.Click += (s, e) => SetStoreMode(!_storeMode);
+            _tips.SetToolTip(_btnSave, "Druk op SAVE en klik daarna op een geheugenplaats (sneltoets Ctrl+S).");
+            memPanel.Controls.Add(_btnSave);
+
+            _memButtons = new Button[MemoryCount];
+            for (int i = 0; i < MemoryCount; i++)
+            {
+                int idx = i;
+                var b = new Button
+                {
+                    Width = 68, Height = 44,
+                    FlatStyle = FlatStyle.Flat,
+                    BackColor = BtnDark,
+                    ForeColor = Color.White,
+                    Font = new Font("Segoe UI", 8f),
+                    Margin = new Padding(0, 0, 4, 4),
+                };
+                b.FlatAppearance.BorderColor = Color.FromArgb(80, 86, 100);
+                b.Click += (s, e) => OnMemoryClick(idx);
+                var menu = new ContextMenuStrip();
+                menu.Items.Add("Huidige frequentie hier opslaan", null, (s, e) => StoreMemory(idx));
+                menu.Items.Add("Naam wijzigen...", null, (s, e) => RenameMemory(idx));
+                menu.Items.Add("Wissen", null, (s, e) => ClearMemory(idx));
+                b.ContextMenuStrip = menu;
+                _memButtons[i] = b;
+                memPanel.Controls.Add(b);
+            }
+            _hf = new HfConditionsView { BackColor = BgDark, Margin = new Padding(0, 6, 0, 0) };
+            _tips.SetToolTip(_hf, "HF-condities van HamQSL.com. Rechtsklik: vernieuwen of website openen.");
+            memPanel.Controls.Add(_hf);
+            tabMem.Controls.Add(memPanel);
+
+            // -- tabblad Frequentie ---------------------------------------
+            var fPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(6), AutoScroll = true };
+            fPanel.Controls.Add(MakeHeader("Frequentie invoeren (kHz)"));
+            var freqRow = new FlowLayoutPanel { Width = 290, Height = 36, Margin = Padding.Empty };
+            _numFreq = new NumericUpDown
+            {
+                Minimum = 0, Maximum = 30000, DecimalPlaces = 2, Increment = 1, Value = 198,
+                Width = 160, Font = new Font("Consolas", 12f),
+            };
+            _numFreq.KeyDown += async (s, e) =>
+            {
+                if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; _lastUserChange = DateTime.Now; await TuneAsync(); }
+            };
+            var btnTune = MakeButton("Afstemmen", 110);
+            btnTune.Click += async (s, e) => { _lastUserChange = DateTime.Now; await TuneAsync(); };
+            freqRow.Controls.Add(_numFreq);
+            freqRow.Controls.Add(btnTune);
+            fPanel.Controls.Add(freqRow);
+
+            fPanel.Controls.Add(MakeHeader("Snelle stappen"));
+            var stepRow = new FlowLayoutPanel { Width = 290, Height = 34, Margin = new Padding(0, 0, 0, 8) };
+            foreach (var st in new[] { -10m, -1m, -0.1m, 0.1m, 1m, 10m })
+                stepRow.Controls.Add(MakeStepButton(st));
+            fPanel.Controls.Add(stepRow);
+
+            fPanel.Controls.Add(MakeHeader("Voorkeuze / banden"));
+            _cmbPreset = new ComboBox { Width = 284, DropDownStyle = ComboBoxStyle.DropDownList };
+            foreach (var p in Presets) _cmbPreset.Items.Add(p.Naam);
+            _cmbPreset.SelectedIndexChanged += (s, e) =>
+            {
+                if (_cmbPreset.SelectedIndex < 0) return;
+                var p = Presets[_cmbPreset.SelectedIndex];
+                TuneTo((decimal)p.Khz, p.Mode);
+            };
+            fPanel.Controls.Add(_cmbPreset);
+            tabFreq.Controls.Add(fPanel);
+
+            // -- tabblad Opties -------------------------------------------
+            var oPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(6), AutoScroll = true };
+            _chkMute = new CheckBox { Text = "Geluid dempen (mute)", Width = 284, ForeColor = Color.Gainsboro };
+            _chkMute.CheckedChanged += (s, e) => { if (_webReady) _web.CoreWebView2.IsMuted = _chkMute.Checked; };
+            oPanel.Controls.Add(_chkMute);
+            _chkShowSite = new CheckBox { Text = "Toon rechterdeel (SDR, propagatie, DX)", Width = 284, Checked = true, ForeColor = Color.Gainsboro };
+            _chkShowSite.CheckedChanged += (s, e) =>
+            {
+                _split.Panel2Collapsed = !_chkShowSite.Checked;
+                if (!_chkShowSite.Checked) Width = 360;
+                else if (Width < 1000) Width = 1440;
+            };
+            oPanel.Controls.Add(_chkShowSite);
+            _chkCrop = new CheckBox { Text = "Alleen waterval + afstemmarkering tonen", Width = 284, Checked = true, ForeColor = Color.Gainsboro };
+            _chkCrop.CheckedChanged += async (s, e) => await ApplyCropAsync();
+            _tips.SetToolTip(_chkCrop, "Toont van de WebSDR-pagina alleen de waterval met de frequentieschaal en de gele afstemmarkering.\nZet uit om de volledige pagina te zien.");
+            oPanel.Controls.Add(_chkCrop);
+            var cropRow = new FlowLayoutPanel { Width = 284, Height = 30, Margin = new Padding(0, 2, 0, 0) };
+            cropRow.Controls.Add(new Label { Text = "Rand boven", AutoSize = true, ForeColor = Color.Gainsboro, Margin = new Padding(0, 6, 2, 0) });
+            _numCropTop = new NumericUpDown { Minimum = -100, Maximum = 300, Value = 0, Width = 52 };
+            cropRow.Controls.Add(_numCropTop);
+            cropRow.Controls.Add(new Label { Text = "onder", AutoSize = true, ForeColor = Color.Gainsboro, Margin = new Padding(8, 6, 2, 0) });
+            _numCropBottom = new NumericUpDown { Minimum = -100, Maximum = 300, Value = 0, Width = 52 };
+            cropRow.Controls.Add(_numCropBottom);
+            cropRow.Controls.Add(new Label { Text = "px", AutoSize = true, ForeColor = Color.Gray, Margin = new Padding(2, 6, 0, 0) });
+            EventHandler cropChanged = (s, e) => { if (_cropTimer != null) { _cropTimer.Stop(); _cropTimer.Start(); } };
+            _numCropTop.ValueChanged += cropChanged;
+            _numCropBottom.ValueChanged += cropChanged;
+            _tips.SetToolTip(_numCropTop, "Meer (of minder) van de pagina boven de waterval tonen.");
+            _tips.SetToolTip(_numCropBottom, "Meer (of minder) van de pagina onder de frequentieschaal tonen.");
+            oPanel.Controls.Add(cropRow);
+            var btnInfo = MakeButton("Pagina-info kopi\u00EBren (bij problemen)", 284);
+            btnInfo.Margin = new Padding(0, 4, 0, 0);
+            btnInfo.Click += async (s, e) => await CopyPageInfoAsync();
+            oPanel.Controls.Add(btnInfo);
+            var btnReload = MakeButton("Pagina herladen", 284);
+            btnReload.Margin = new Padding(0, 8, 0, 8);
+            btnReload.Click += (s, e) => { if (_receiverOn) NavigateTuned(); };
+            oPanel.Controls.Add(btnReload);
+            var btnUpd = MakeButton("Controleren op updates", 284);
+            btnUpd.Margin = new Padding(0, 0, 0, 2);
+            btnUpd.Click += async (s, e) =>
+            {
+                btnUpd.Enabled = false;
+                btnUpd.Text = "Bezig met controleren...";
+                await Updater.CheckAsync(this, false);
+                btnUpd.Text = "Controleren op updates";
+                btnUpd.Enabled = true;
+            };
+            _tips.SetToolTip(btnUpd, "Kijkt op GitHub (" + Updater.Repo + ") of er een nieuwere versie is.");
+            oPanel.Controls.Add(btnUpd);
+            var chkUpd = new CheckBox { Text = "Automatisch controleren op updates", Width = 284, ForeColor = Color.Gainsboro, Checked = Updater.AutoCheck };
+            chkUpd.CheckedChanged += (s, e) => Updater.AutoCheck = chkUpd.Checked;
+            _tips.SetToolTip(chkUpd, "Controleert bij elke start of er een nieuwe versie is en meldt het alleen als dat zo is.");
+            oPanel.Controls.Add(chkUpd);
+            var lnkRel = new LinkLabel { Text = "Alle versies op GitHub", AutoSize = true, LinkColor = Color.FromArgb(120, 180, 255), Margin = new Padding(3, 2, 0, 8) };
+            lnkRel.LinkClicked += (s, e) => Updater.OpenReleasesPage();
+            oPanel.Controls.Add(lnkRel);
+            var btnFolder = MakeButton("Map met logboek openen", 284);
+            btnFolder.Click += (s, e) =>
+            {
+                try { Directory.CreateDirectory(Util.DataDir); System.Diagnostics.Process.Start("explorer.exe", "\"" + Util.DataDir + "\""); }
+                catch (Exception) { }
+            };
+            oPanel.Controls.Add(btnFolder);
+            oPanel.Controls.Add(new Label
+            {
+                Text = "Sneltoetsen:\nF1  help\nF2  station loggen\nF3  logboek openen\nF4  SSTV-venster\nF5  FT8/FT4-venster\nF6  CW-decoder\nF7  Weerfax\nCtrl+S  opslaan in geheugen\nEsc  opslaan annuleren",
+                Width = 284, Height = 176, ForeColor = Color.Gray, Margin = new Padding(0, 10, 0, 0),
+            });
+            var btnRecDir = MakeButton("Map met opnamen openen", 284);
+            btnRecDir.Click += (s, e) =>
+            {
+                try { Directory.CreateDirectory(RecDir); System.Diagnostics.Process.Start("explorer.exe", "\"" + RecDir + "\""); }
+                catch (Exception) { }
+            };
+            oPanel.Controls.Add(btnRecDir);
+            oPanel.Controls.Add(new Label
+            {
+                Text = AppInfo.Name + "\nVersie " + AppInfo.Version,
+                Width = 284, Height = 40, ForeColor = Color.FromArgb(150, 190, 255), Margin = new Padding(0, 12, 0, 0),
+            });
+            tabOpt.Controls.Add(oPanel);
+            BuildAudioTab(tabAudio);
+
+            // statusregel onderaan het linkerpaneel
+            _lblStatus = new Label
+            {
+                Dock = DockStyle.Bottom, Height = 54,
+                Text = "Ontvanger staat uit.",
+                ForeColor = Color.Silver,
+                BackColor = Color.FromArgb(24, 27, 33),
+                Padding = new Padding(8, 6, 8, 4),
+            };
+            _split.Panel1.Controls.Add(_lblStatus);
+
+            // rechts boven: SDR-pagina (t/m de waterval), rechts onder: propagatie + DX-cluster
+            _rightSplit = new SplitContainer
+            {
+                Dock = DockStyle.Fill,
+                Orientation = Orientation.Horizontal,
+                BackColor = Color.FromArgb(50, 55, 66),
+                SplitterWidth = 5,
+            };
+            _split.Panel2.Controls.Add(_rightSplit);
+
+            _web = new WebView2();
+            _web.Dock = DockStyle.Fill;
+            _web.DefaultBackgroundColor = Color.FromArgb(20, 20, 24);
+            _rightSplit.Panel1.Controls.Add(_web);
+            _web.Resize += (s, e) => { if (_cropTimer != null && _pageLoaded) { _cropTimer.Stop(); _cropTimer.Start(); } };
+
+            _dx = new DxClusterView(this) { Dock = DockStyle.Fill };
+            _rightSplit.Panel2.Controls.Add(_dx);
+        }
+
+        private static Label MakeHeader(string text)
+        {
+            return new Label
+            {
+                Text = text, Width = 284, Height = 22,
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(150, 190, 255),
+                Margin = new Padding(0, 4, 0, 2),
+            };
+        }
+
+        private static Button MakeButton(string text, int width)
+        {
+            var b = new Button
+            {
+                Text = text, Width = width, Height = 30,
+                FlatStyle = FlatStyle.Flat,
+                BackColor = BtnDark,
+                ForeColor = Color.White,
+            };
+            b.FlatAppearance.BorderColor = Color.FromArgb(80, 86, 100);
+            return b;
+        }
+
+        private Button MakeStepButton(decimal step)
+        {
+            string label = (step > 0 ? "+" : "-") + Math.Abs(step).ToString("0.###", Inv);
+            var b = MakeButton(label, 44);
+            b.Margin = new Padding(0, 0, 3, 0);
+            b.Font = new Font("Segoe UI", 8.5f);
+            b.Click += (s, e) => ChangeFrequency(step);
+            return b;
+        }
+
+        private void SelectModeButton(string mode)
+        {
+            foreach (var rb in _modeButtons)
+                rb.Checked = ((string)rb.Tag == mode);
+        }
+
+        // ------------------------------------------------------------------
+        // Afstemmen via knop / stappen
+        // ------------------------------------------------------------------
+        private decimal StepSize
+        {
+            get
+            {
+                int i = _cmbStep.SelectedIndex;
+                return (i >= 0 && i < StepValues.Length) ? StepValues[i] : 1m;
+            }
+        }
+
+        private void StepFrequency(int steps)
+        {
+            decimal step = StepSize;
+            decimal v = _numFreq.Value + steps * step;
+            // netjes op het raster van de stapgrootte uitlijnen
+            v = Math.Round(v / step, 0, MidpointRounding.AwayFromZero) * step;
+            SetFrequencyAndSchedule(v);
+        }
+
+        private void ChangeFrequency(decimal delta)
+        {
+            SetFrequencyAndSchedule(_numFreq.Value + delta);
+        }
+
+        private void SetFrequencyAndSchedule(decimal v)
+        {
+            if (v < _numFreq.Minimum) v = _numFreq.Minimum;
+            if (v > _numFreq.Maximum) v = _numFreq.Maximum;
+            _numFreq.Value = v;
+            _lastUserChange = DateTime.Now;
+            UpdateDisplay();
+            if (!_tuneTimer.Enabled) _tuneTimer.Start();
+        }
+
+        // ------------------------------------------------------------------
+        // Geheugenplaatsen
+        // ------------------------------------------------------------------
+        private void SetStoreMode(bool on)
+        {
+            _storeMode = on;
+            _btnSave.BackColor = on ? Orange : Accent;
+            _btnSave.Text = on ? "Kies een geheugenplaats... (Esc)" : "SAVE  (opslaan in geheugen)";
+            foreach (var b in _memButtons)
+                b.FlatAppearance.BorderColor = on ? Orange : Color.FromArgb(80, 86, 100);
+            if (on) SetStatus("Klik op een geheugenplaats om " + Util.Khz(_numFreq.Value) + " kHz " + Util.ModeLabel(_currentMode) + " op te slaan.");
+        }
+
+        private void OnMemoryClick(int idx)
+        {
+            if (_storeMode)
+            {
+                StoreMemory(idx);
+                return;
+            }
+            var m = _memories[idx];
+            if (!m.Used)
+            {
+                SetStatus("M" + (idx + 1) + " is leeg. Druk eerst op SAVE en klik dan op deze plaats.");
+                return;
+            }
+            TuneTo(m.Khz, m.Mode);
+            SetStatus("M" + (idx + 1) + " opgeroepen: " + Util.Khz(m.Khz) + " kHz " + Util.ModeLabel(m.Mode) +
+                      (m.Name.Length > 0 ? " (" + m.Name + ")" : "") + ".");
+        }
+
+        private void StoreMemory(int idx)
+        {
+            SetStoreMode(false);
+            var m = _memories[idx];
+            string name = Util.AskText(this, "Geheugenplaats M" + (idx + 1),
+                "Naam voor " + Util.Khz(_numFreq.Value) + " kHz " + Util.ModeLabel(_currentMode) + " (mag leeg blijven):",
+                m.Used ? m.Name : "");
+            if (name == null) { SetStatus("Opslaan geannuleerd."); return; }
+            m.Used = true;
+            m.Khz = _numFreq.Value;
+            m.Mode = _currentMode;
+            m.Name = name.Replace(";", ",");
+            RefreshMemoryButtons();
+            SaveMemories();
+            SetStatus("Opgeslagen in M" + (idx + 1) + ": " + Util.Khz(m.Khz) + " kHz " + Util.ModeLabel(m.Mode) + ".");
+        }
+
+        private void RenameMemory(int idx)
+        {
+            var m = _memories[idx];
+            if (!m.Used) return;
+            string name = Util.AskText(this, "Geheugenplaats M" + (idx + 1), "Nieuwe naam:", m.Name);
+            if (name == null) return;
+            m.Name = name.Replace(";", ",");
+            RefreshMemoryButtons();
+            SaveMemories();
+        }
+
+        private void ClearMemory(int idx)
+        {
+            _memories[idx] = new MemorySlot();
+            RefreshMemoryButtons();
+            SaveMemories();
+            SetStatus("M" + (idx + 1) + " gewist.");
+        }
+
+        private void RefreshMemoryButtons()
+        {
+            for (int i = 0; i < MemoryCount; i++)
+            {
+                var m = _memories[i];
+                var b = _memButtons[i];
+                if (m.Used)
+                {
+                    string line1 = m.Name.Length > 0 ? m.Name : ("M" + (i + 1) + " " + Util.ModeLabel(m.Mode));
+                    if (line1.Length > 10) line1 = line1.Substring(0, 10);
+                    b.Text = line1 + "\n" + m.Khz.ToString("0.##", Inv);
+                    b.BackColor = Color.FromArgb(45, 75, 110);
+                    _tips.SetToolTip(b, "M" + (i + 1) + ": " + Util.Khz(m.Khz) + " kHz " + Util.ModeLabel(m.Mode) +
+                        (m.Name.Length > 0 ? "\n" + m.Name : ""));
+                }
+                else
+                {
+                    b.Text = "M" + (i + 1) + "\n(leeg)";
+                    b.BackColor = BtnDark;
+                    _tips.SetToolTip(b, "M" + (i + 1) + " is leeg");
+                }
+            }
+        }
+
+        private string MemoryFile { get { return Path.Combine(Util.DataDir, "geheugen.txt"); } }
+
+        private void LoadMemories()
+        {
+            try
+            {
+                if (!File.Exists(MemoryFile)) return;
+                foreach (var line in File.ReadAllLines(MemoryFile, Encoding.UTF8))
+                {
+                    var p = line.Split(';');
+                    int idx;
+                    decimal khz;
+                    if (p.Length < 3 || !int.TryParse(p[0], out idx) || idx < 0 || idx >= MemoryCount) continue;
+                    if (!decimal.TryParse(p[1], NumberStyles.Float, Inv, out khz)) continue;
+                    _memories[idx] = new MemorySlot
+                    {
+                        Used = true, Khz = khz, Mode = Util.ModeFromLabel(p[2]), Name = p.Length > 3 ? p[3] : "",
+                    };
+                }
+            }
+            catch (Exception) { }
+        }
+
+        private void SaveMemories()
+        {
+            try
+            {
+                Directory.CreateDirectory(Util.DataDir);
+                var lines = new List<string>();
+                for (int i = 0; i < MemoryCount; i++)
+                {
+                    var m = _memories[i];
+                    if (m.Used) lines.Add(i + ";" + m.Khz.ToString("0.00", Inv) + ";" + m.Mode + ";" + m.Name);
+                }
+                File.WriteAllLines(MemoryFile, lines, new UTF8Encoding(true));
+            }
+            catch (Exception) { }
+        }
+
+        // ------------------------------------------------------------------
+        // WebView2 / WebSDR
+        // ------------------------------------------------------------------
+        private async Task InitWebViewAsync()
+        {
+            try
+            {
+                Directory.CreateDirectory(Util.DataDir);
+                var options = new CoreWebView2EnvironmentOptions();
+                options.AdditionalBrowserArguments = "--autoplay-policy=no-user-gesture-required";
+                var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Util.DataDir, "WebView2"), options);
+                await _web.EnsureCoreWebView2Async(env);
+
+                _web.CoreWebView2.Settings.IsStatusBarEnabled = false;
+                _web.CoreWebView2.IsMuted = _chkMute.Checked;
+                // hulpscripts: MP3-encoder (lamejs), audio-aftap, waterval-bijsnijden, squelch
+                string appDir = AppDomain.CurrentDomain.BaseDirectory;
+                string lamePath = Path.Combine(appDir, "lame.min.js");
+                string helpPath = Path.Combine(appDir, "sdr-helpers.js");
+                if (File.Exists(lamePath))
+                    await _web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText(lamePath));
+                if (File.Exists(helpPath))
+                    await _web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(File.ReadAllText(helpPath));
+                _web.CoreWebView2.WebMessageReceived += OnWebMessage;
+
+                _web.CoreWebView2.NavigationStarting += (s, e) =>
+                {
+                    _pageLoaded = false;
+                    if (_recording)
+                    {
+                        FinishRecording(false);
+                        SetStatus("Opname gestopt omdat de pagina opnieuw geladen werd. Opgeslagen: " + _recPath);
+                    }
+                };
+                _web.CoreWebView2.NavigationCompleted += async (s, e) =>
+                {
+                    _pageLoaded = e.IsSuccess && _receiverOn;
+                    if (_receiverOn)
+                        SetStatus(e.IsSuccess
+                            ? "Verbonden met WebSDR Twente."
+                            : "Kon de WebSDR niet bereiken (" + e.WebErrorStatus + "). Controleer je internetverbinding.");
+                    if (_pageLoaded)
+                    {
+                        // de waterval wordt pas na het laden opgebouwd: een paar keer bijsnijden
+                        await Task.Delay(1500);
+                        await ApplyCropAsync();
+                        if (_squelchOn) await SetSquelchAsync(true, true);
+                        await ApplyAudioAsync();
+                        await EnableSstvFeedAsync();
+                        await Task.Delay(3000);
+                        await ApplyCropAsync();
+                    }
+                };
+                _webReady = true;
+                _web.CoreWebView2.NavigateToString(IdleHtml());
+            }
+            catch (WebView2RuntimeNotFoundException)
+            {
+                MessageBox.Show(this,
+                    "De Microsoft Edge WebView2 Runtime is niet gevonden.\n\n" +
+                    "Voer het installatiebestand opnieuw uit, of installeer hem via\n" +
+                    "https://go.microsoft.com/fwlink/p/?LinkId=2124703",
+                    "WebView2 ontbreekt", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Fout bij starten van de browsercomponent:\n" + ex.Message,
+                    "Fout", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void TogglePower()
+        {
+            if (!_webReady)
+            {
+                SetStatus("Browsercomponent is nog niet klaar, even geduld...");
+                return;
+            }
+            _receiverOn = !_receiverOn;
+
+            if (_receiverOn)
+            {
+                _btnPower.Text = "\u25A0  Ontvanger UIT";
+                _btnPower.BackColor = Color.FromArgb(170, 50, 50);
+                SetStatus("Verbinden met " + BaseUrl + " ...");
+                NavigateTuned();
+                _pollTimer.Start();
+            }
+            else
+            {
+                _pollTimer.Stop();
+                _pageLoaded = false;
+                _btnPower.Text = "\u25B6  Ontvanger AAN";
+                _btnPower.BackColor = Color.FromArgb(40, 140, 70);
+                if (_recording) FinishRecording(true);
+                try { _web.ZoomFactor = 1.0; } catch (Exception) { }
+                _web.CoreWebView2.NavigateToString(IdleHtml());
+                SetStatus("Ontvanger staat uit.");
+            }
+            UpdateDisplay();
+        }
+
+        // ------------------------------------------------------------------
+        // Waterval bijsnijden (alleen waterval + schaal met gele afstemmarkering)
+        // ------------------------------------------------------------------
+        private string CropCall()
+        {
+            return "window.__sdrCrop ? window.__sdrCrop(true," +
+                   ((int)_numCropTop.Value).ToString(Inv) + "," + ((int)_numCropBottom.Value).ToString(Inv) + ") : 'noscript'";
+        }
+
+        private async Task CopyPageInfoAsync()
+        {
+            if (!_webReady || !_pageLoaded) { SetStatus("Zet eerst de ontvanger aan."); return; }
+            string r = await RunJsAsync("window.__sdrInfo ? window.__sdrInfo() : 'hulpscript ontbreekt'");
+            try
+            {
+                Clipboard.SetText(AppInfo.Title + "\n" + (r ?? "(leeg)"));
+                MessageBox.Show(this, "De pagina-informatie staat op het klembord.\nPlak deze (Ctrl+V) in je bericht als de waterval niet goed wordt getoond.",
+                    AppInfo.Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex) { SetStatus("Kopieren mislukt: " + ex.Message); }
+        }
+
+        // ------------------------------------------------------------------
+        // Tabblad Notch: fluittonen automatisch wegfilteren
+        // (uitgevoerd in de geluidsketen van de WebSDR-pagina)
+        // ------------------------------------------------------------------
+        private CheckBox _chkAutoNotch;
+        private Label _lblAuto;
+        private bool _audioLoading;
+
+        private void BuildAudioTab(TabPage tab)
+        {
+            var p = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(6), AutoScroll = true };
+            p.Controls.Add(MakeHeader("Fluittonen wegfilteren"));
+            _chkAutoNotch = new CheckBox { Text = "Fluittonen automatisch wegfilteren", Width = 284, ForeColor = Color.Gainsboro };
+            _chkAutoNotch.CheckedChanged += async (s, e) =>
+            {
+                UpdateAudioLabels();
+                if (!_audioLoading) await ApplyAudioAsync();
+            };
+            _tips.SetToolTip(_chkAutoNotch, "Zoekt zelf een constante fluittoon (draaggolf) en filtert die weg. Verdwijnt de toon, dan gaat het filter na een paar seconden vanzelf uit.");
+            p.Controls.Add(_chkAutoNotch);
+            _lblAuto = new Label { Width = 284, Height = 20, ForeColor = Color.FromArgb(80, 255, 120), Font = new Font("Segoe UI", 8.5f) };
+            p.Controls.Add(_lblAuto);
+            p.Controls.Add(new Label
+            {
+                Text = "Het programma zoekt zelf een storende, constante fluittoon en filtert die weg. Is de toon verdwenen, dan gaat het filter na een paar seconden vanzelf uit.\n\nDe decoders (SSTV, FT8, CW, weerfax) krijgen altijd het onbewerkte geluid.",
+                Width = 284, Height = 110, ForeColor = Color.Gray, Font = new Font("Segoe UI", 8f), Margin = new Padding(0, 6, 0, 0),
+            });
+            tab.Controls.Add(p);
+            UpdateAudioLabels();
+        }
+
+        private void UpdateAudioLabels()
+        {
+            if (_lblAuto == null) return;
+            if (!_chkAutoNotch.Checked) _lblAuto.Text = "";
+            else if (_lblAuto.Text.Length == 0) _lblAuto.Text = "Zoeken naar een fluittoon...";
+        }
+
+        // melding van de pagina: "notch:<Hz>" (0 = geen fluittoon gevonden)
+        private void OnAutoNotch(string hz)
+        {
+            if (_lblAuto == null || !_chkAutoNotch.Checked) return;
+            _lblAuto.Text = hz == "0" ? "Zoeken naar een fluittoon..." : "Fluittoon weggefilterd op " + hz + " Hz";
+        }
+
+        private async Task ApplyAudioAsync()
+        {
+            if (!_webReady || !_pageLoaded || _chkAutoNotch == null) return;
+            await RunJsAsync("window.__sdrAudio ? window.__sdrAudio({\"auto\":" + (_chkAutoNotch.Checked ? "true" : "false") + ",\"n1\":false,\"n2\":false}) : 'noscript'");
+        }
+
+        private string AudioFile { get { return Path.Combine(Util.DataDir, "notch.txt"); } }
+
+        private void LoadAudioSettings()
+        {
+            _audioLoading = true;
+            try
+            {
+                if (File.Exists(AudioFile))
+                    foreach (var line in File.ReadAllLines(AudioFile))
+                        if (line.Trim() == "auto=1") _chkAutoNotch.Checked = true;
+            }
+            catch (Exception) { }
+            _audioLoading = false;
+            UpdateAudioLabels();
+        }
+
+        private void SaveAudioSettings()
+        {
+            try
+            {
+                Directory.CreateDirectory(Util.DataDir);
+                File.WriteAllText(AudioFile, "auto=" + (_chkAutoNotch.Checked ? "1" : "0"));
+            }
+            catch (Exception) { }
+        }
+
+        private async Task ApplyCropAsync()
+        {
+            if (!_webReady || !_pageLoaded) return;
+            if (!_chkCrop.Checked)
+            {
+                await RunJsAsync("window.__sdrCrop ? window.__sdrCrop(false) : 'noscript'");
+                try { _web.ZoomFactor = 1.0; } catch (Exception) { }
+                return;
+            }
+            string r = await RunJsAsync(CropCall());
+            if (r == "noscript")
+            {
+                SetStatus("Hulpscript ontbreekt; voer de installatie opnieuw uit.");
+                return;
+            }
+            if (r == null || r.IndexOf('|') < 0) return;   // waterval nog niet opgebouwd
+
+            string[] p = r.Split('|');
+            double bandH, innerH, bandW, innerW;
+            if (p.Length < 4 ||
+                !double.TryParse(p[0], NumberStyles.Float, Inv, out bandH) ||
+                !double.TryParse(p[1], NumberStyles.Float, Inv, out innerH) ||
+                !double.TryParse(p[2], NumberStyles.Float, Inv, out bandW) ||
+                !double.TryParse(p[3], NumberStyles.Float, Inv, out innerW) ||
+                bandH <= 0 || innerH <= 0 || bandW <= 0 || innerW <= 0) return;
+
+            double zoom = _web.ZoomFactor;
+            if (zoom <= 0) zoom = 1.0;
+            double scale = _web.Height / (innerH * zoom);   // schermpixels per CSS-pixel bij zoom 1
+            if (scale <= 0) return;
+            double wantH = _web.Height / (bandH * scale);
+            double wantW = _web.Width / ((bandW + 4) * scale);
+            double want = Math.Max(0.3, Math.Min(1.6, Math.Min(wantH, wantW)));
+            if (Math.Abs(want - zoom) > 0.03)
+            {
+                try { _web.ZoomFactor = want; } catch (Exception) { }
+                await Task.Delay(600);
+                await RunJsAsync(CropCall());
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Squelch
+        // ------------------------------------------------------------------
+        private void UpdateSquelchButton()
+        {
+            _btnSquelch.Text = _squelchOn ? "Squelch AAN" : "Squelch UIT";
+            _btnSquelch.BackColor = _squelchOn ? Color.FromArgb(30, 110, 200) : Color.FromArgb(55, 60, 72);
+        }
+
+        private async Task SetSquelchAsync(bool on, bool quiet)
+        {
+            _squelchOn = on;
+            UpdateSquelchButton();
+            if (!_receiverOn || !_pageLoaded)
+            {
+                if (!quiet) SetStatus(on ? "Squelch staat aan; wordt toegepast zodra de ontvanger aan staat." : "Squelch uit.");
+                return;
+            }
+            string r = await RunJsAsync("window.__sdrSquelch ? window.__sdrSquelch(" + (on ? "true" : "false") + ") : 'noscript'");
+            if (r != null && (r.StartsWith("ok") || r == "fn"))
+            {
+                if (!quiet) SetStatus("Squelch " + (on ? "aan" : "uit") + ".");
+            }
+            else if (!quiet)
+            {
+                SetStatus("De squelch-schakelaar is niet gevonden op de WebSDR-pagina (" + (r ?? "?") + ").");
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Audio-opname (MP3)
+        // ------------------------------------------------------------------
+        private static string RecDir
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "SDR Twente opnamen"); }
+        }
+
+        private void UpdateRecButton()
+        {
+            if (_recording)
+            {
+                TimeSpan t = DateTime.Now - _recStart;
+                _btnRec.Text = "\u25A0 Stop  " + ((int)t.TotalMinutes).ToString("00") + ":" + t.Seconds.ToString("00");
+                _btnRec.BackColor = Color.FromArgb(200, 40, 40);
+            }
+            else
+            {
+                _btnRec.Text = "\u25CF Opnemen (MP3)";
+                _btnRec.BackColor = Color.FromArgb(120, 45, 45);
+            }
+        }
+
+        private async Task ToggleRecordAsync()
+        {
+            if (_recording)
+            {
+                await RunJsAsync("window.__sdrRec ? window.__sdrRec.stop() : 'noscript'");
+                _recEndTimer.Stop();
+                _recEndTimer.Start();   // vangnet als het eindbericht niet aankomt
+                SetStatus("Opname wordt afgerond...");
+                return;
+            }
+            if (!_receiverOn || !_pageLoaded)
+            {
+                SetStatus("Zet eerst de ontvanger aan en wacht tot je geluid hoort.");
+                return;
+            }
+            string r = await RunJsAsync("window.__sdrRec ? window.__sdrRec.start(128) : 'noscript'");
+            if (r == null || r == "noscript")
+            {
+                SetStatus("Opnemen is niet beschikbaar (hulpscript ontbreekt). Voer de installatie opnieuw uit.");
+                return;
+            }
+            if (r == "notap")
+            {
+                SetStatus("Nog geen geluid van de WebSDR ontvangen. Wacht tot je geluid hoort en probeer opnieuw.");
+                return;
+            }
+            string[] p = r.Split(':');
+            if (p.Length < 2)
+            {
+                SetStatus("Opnemen mislukt: " + r);
+                return;
+            }
+            _recWav = p[0] == "wav";
+            if (!int.TryParse(p[1], NumberStyles.Integer, Inv, out _recRate) || _recRate <= 0) _recRate = 48000;
+
+            string fileError = null;
+
+            try
+            {
+                Directory.CreateDirectory(RecDir);
+                string name = "SDR_Twente_" + Util.Khz(_numFreq.Value) + "kHz_" + Util.ModeLabel(_currentMode) + "_" +
+                              DateTime.UtcNow.ToString("yyyy-MM-dd_HHmm", Inv) + "UTC";
+                _recPath = Path.Combine(RecDir, name + (_recWav ? ".wav" : ".mp3"));
+                _recStream = new FileStream(_recPath, FileMode.Create, FileAccess.Write);
+                if (_recWav) _recStream.Write(new byte[44], 0, 44);   // plaats voor WAV-kop
+            }
+            catch (Exception ex)
+            {
+                fileError = ex.Message;
+            }
+            if (fileError != null)
+            {
+                // await mag in C# 5 niet binnen een catch-blok staan
+                await RunJsAsync("window.__sdrRec ? window.__sdrRec.stop() : ''");
+                SetStatus("Kan opnamebestand niet maken: " + fileError);
+                return;
+            }
+            _recBytes = 0;
+            _recStart = DateTime.Now;
+            _recording = true;
+            _recTimer.Start();
+            UpdateRecButton();
+            SetStatus(_recWav
+                ? "Opname loopt (WAV, MP3-encoder niet beschikbaar)..."
+                : "Opname loopt (MP3, 128 kbit/s)...");
+        }
+
+        private void OnWebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
+        {
+            string m;
+            try { m = e.TryGetWebMessageAsString(); }
+            catch (Exception) { return; }
+            if (m == null) return;
+
+            if (m.StartsWith("notch:"))
+            {
+                OnAutoNotch(m.Substring(6));
+                return;
+            }
+            if (m.StartsWith("sstv:"))
+            {
+                if (_sstvForm != null && !_sstvForm.IsDisposed) _sstvForm.PushAudio(m);
+                return;
+            }
+            if (m.StartsWith("ft8:"))
+            {
+                if (_ft8Form != null && !_ft8Form.IsDisposed) _ft8Form.PushAudio(m);
+                return;
+            }
+            if (m.StartsWith("cw:"))
+            {
+                if (_cwForm != null && !_cwForm.IsDisposed) _cwForm.PushAudio(m);
+                return;
+            }
+            if (m.StartsWith("fax:"))
+            {
+                if (_faxForm != null && !_faxForm.IsDisposed) _faxForm.PushAudio(m);
+                return;
+            }
+            if (m.StartsWith("rec:"))
+            {
+                if (!_recording || _recStream == null) return;
+                try
+                {
+                    byte[] b = Convert.FromBase64String(m.Substring(4));
+                    _recStream.Write(b, 0, b.Length);
+                    _recBytes += b.Length;
+                }
+                catch (Exception) { }
+            }
+            else if (m == "recend")
+            {
+                if (_recording) FinishRecording(true);
+            }
+        }
+
+        private void FinishRecording(bool askSave)
+        {
+            if (!_recording) return;
+            _recording = false;
+            _recTimer.Stop();
+            _recEndTimer.Stop();
+            TimeSpan dur = DateTime.Now - _recStart;
+            try
+            {
+                if (_recWav) WriteWavHeader(_recStream, _recBytes, _recRate);
+                _recStream.Close();
+            }
+            catch (Exception) { }
+            _recStream = null;
+            UpdateRecButton();
+
+            if (_recBytes == 0)
+            {
+                try { File.Delete(_recPath); } catch (Exception) { }
+                SetStatus("De opname was leeg en is verwijderd.");
+                return;
+            }
+
+            if (askSave)
+            {
+                using (var dlg = new SaveFileDialog())
+                {
+                    dlg.Title = "Opname opslaan";
+                    dlg.InitialDirectory = RecDir;
+                    dlg.FileName = Path.GetFileName(_recPath);
+                    dlg.Filter = _recWav ? "WAV-audio (*.wav)|*.wav" : "MP3-audio (*.mp3)|*.mp3";
+                    if (dlg.ShowDialog(this) == DialogResult.OK &&
+                        !string.Equals(dlg.FileName, _recPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        try
+                        {
+                            if (File.Exists(dlg.FileName)) File.Delete(dlg.FileName);
+                            File.Move(_recPath, dlg.FileName);
+                            _recPath = dlg.FileName;
+                        }
+                        catch (Exception ex)
+                        {
+                            MessageBox.Show(this, "Verplaatsen mislukt: " + ex.Message + "\n\nDe opname staat in:\n" + _recPath,
+                                "Opname", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        }
+                    }
+                }
+            }
+            SetStatus("Opname opgeslagen (" + ((int)dur.TotalMinutes).ToString("00") + ":" + dur.Seconds.ToString("00") + "): " + _recPath);
+        }
+
+        private static void WriteWavHeader(Stream s, long dataLen, int rate)
+        {
+            s.Seek(0, SeekOrigin.Begin);
+            using (var w = new BinaryWriter(s, Encoding.ASCII, true))
+            {
+                w.Write(Encoding.ASCII.GetBytes("RIFF"));
+                w.Write((int)(36 + dataLen));
+                w.Write(Encoding.ASCII.GetBytes("WAVE"));
+                w.Write(Encoding.ASCII.GetBytes("fmt "));
+                w.Write(16);
+                w.Write((short)1);          // PCM
+                w.Write((short)1);          // mono
+                w.Write(rate);
+                w.Write(rate * 2);          // bytes per seconde
+                w.Write((short)2);          // block align
+                w.Write((short)16);         // bits per sample
+                w.Write(Encoding.ASCII.GetBytes("data"));
+                w.Write((int)dataLen);
+            }
+        }
+
+        private void NavigateTuned()
+        {
+            _web.CoreWebView2.Navigate(BaseUrl + "?tune=" + FreqString() + _currentMode);
+        }
+
+        private async Task TuneAsync()
+        {
+            UpdateDisplay();
+            if (!_receiverOn || !_webReady) return;
+
+            if (!_pageLoaded)
+            {
+                NavigateTuned();
+                return;
+            }
+
+            string js =
+                "(function(f,m){try{" +
+                "var ok=false;" +
+                "if(typeof setfreqb==='function'){setfreqb(f);ok=true;}" +
+                "else if(typeof setfreq==='function'){setfreq(f);ok=true;}" +
+                "if(typeof set_mode==='function'){set_mode(m);}else{ok=false;}" +
+                "return ok?'ok':'nofunc';" +
+                "}catch(e){return 'err:'+e;}})(" + FreqString() + ",'" + _currentMode + "')";
+
+            string result = await RunJsAsync(js);
+            if (result != "ok")
+            {
+                SetStatus("Pagina wordt opnieuw geladen op " + FreqString() + " kHz " + Util.ModeLabel(_currentMode) + ".");
+                NavigateTuned();
+            }
+            else
+            {
+                SetStatus("Afgestemd op " + FreqString() + " kHz " + Util.ModeLabel(_currentMode) + ".");
+            }
+        }
+
+        private async Task PollPageAsync()
+        {
+            if (!_receiverOn || !_pageLoaded || !_webReady) return;
+            if (_numFreq.Focused || _tuneTimer.Enabled) return;
+            if ((DateTime.Now - _lastUserChange).TotalMilliseconds < 1500) return;
+
+            const string js =
+                "(function(){try{" +
+                "var f=(typeof nominalfreq==='function')?nominalfreq():'';" +
+                "var m=(typeof mode!=='undefined')?String(mode).toLowerCase():'';" +
+                "return String(f)+'|'+m;" +
+                "}catch(e){return '|';}})()";
+
+            string raw = await RunJsAsync(js);
+            if (string.IsNullOrEmpty(raw) || raw.IndexOf('|') < 0) return;
+            if ((DateTime.Now - _lastUserChange).TotalMilliseconds < 1500) return;
+
+            string[] parts = raw.Split('|');
+            _updatingFromPage = true;
+            try
+            {
+                double fd;
+                if (double.TryParse(parts[0], NumberStyles.Float, Inv, out fd))
+                {
+                    decimal khz = Math.Round((decimal)fd, 2);
+                    if (khz >= _numFreq.Minimum && khz <= _numFreq.Maximum && khz != _numFreq.Value)
+                        _numFreq.Value = khz;
+                }
+                string ms = parts.Length > 1 ? parts[1] : "";
+                if (Array.IndexOf(Modes, ms) >= 0 && ms != _currentMode)
+                {
+                    _currentMode = ms;
+                    SelectModeButton(ms);
+                }
+            }
+            catch (Exception) { }
+            finally
+            {
+                _updatingFromPage = false;
+                UpdateDisplay();
+            }
+        }
+
+        private async Task<string> RunJsAsync(string js)
+        {
+            string json;
+            try
+            {
+                json = await _web.CoreWebView2.ExecuteScriptAsync(js);
+            }
+            catch (Exception ex)
+            {
+                return "err:" + ex.Message;
+            }
+            if (string.IsNullOrEmpty(json) || json == "null") return null;
+            try
+            {
+                object o = new JavaScriptSerializer().DeserializeObject(json);
+                return o == null ? null : Convert.ToString(o, Inv);
+            }
+            catch (Exception)
+            {
+                return json;
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Hulpfuncties
+        // ------------------------------------------------------------------
+        private string FreqString()
+        {
+            return _numFreq.Value.ToString("0.##", Inv);
+        }
+
+        private void UpdateDisplay()
+        {
+            _lblFreqDisplay.Text = Util.Khz(_numFreq.Value) + " kHz  " + Util.ModeLabel(_currentMode);
+            _lblFreqDisplay.ForeColor = _receiverOn ? Color.FromArgb(80, 255, 120) : Color.FromArgb(70, 90, 75);
+        }
+
+        private void SetStatus(string text)
+        {
+            _lblStatus.Text = text;
+        }
+
+        private static string IdleHtml()
+        {
+            return "<html><body style='background:#141418;color:#888;font-family:Segoe UI;" +
+                   "display:flex;align-items:center;justify-content:center;height:95vh'>" +
+                   "<div style='text-align:center'><h2>WebSDR Twente</h2>" +
+                   "<p>Druk op <b>Ontvanger AAN</b> om te gaan luisteren.</p></div></body></html>";
+        }
+
+        private string SettingsFile { get { return Path.Combine(Util.DataDir, "instellingen.txt"); } }
+
+        private void LoadSettings()
+        {
+            try
+            {
+                if (File.Exists(SettingsFile))
+                {
+                    string[] parts = File.ReadAllText(SettingsFile).Trim().Split(';');
+                    decimal f;
+                    if (parts.Length >= 2 &&
+                        decimal.TryParse(parts[0], NumberStyles.Float, Inv, out f) &&
+                        f >= _numFreq.Minimum && f <= _numFreq.Maximum)
+                    {
+                        _numFreq.Value = f;
+                        if (Array.IndexOf(Modes, parts[1]) >= 0)
+                        {
+                            _currentMode = parts[1];
+                            _updatingFromPage = true;
+                            SelectModeButton(_currentMode);
+                            _updatingFromPage = false;
+                        }
+                    }
+                    if (parts.Length >= 3) _chkMute.Checked = (parts[2] == "1");
+                    int st;
+                    if (parts.Length >= 4 && int.TryParse(parts[3], out st) && st >= 0 && st < StepNames.Length)
+                        _cmbStep.SelectedIndex = st;
+                    if (parts.Length >= 5) _chkCrop.Checked = (parts[4] != "0");
+                    if (parts.Length >= 6) _squelchOn = (parts[5] == "1");
+                    int ct, cb;
+                    if (parts.Length >= 8 && int.TryParse(parts[6], out ct) && int.TryParse(parts[7], out cb))
+                    {
+                        _numCropTop.Value = Math.Max(_numCropTop.Minimum, Math.Min(_numCropTop.Maximum, ct));
+                        _numCropBottom.Value = Math.Max(_numCropBottom.Minimum, Math.Min(_numCropBottom.Maximum, cb));
+                    }
+                }
+            }
+            catch (Exception) { }
+            UpdateDisplay();
+        }
+
+        private void SaveSettings()
+        {
+            try
+            {
+                Directory.CreateDirectory(Util.DataDir);
+                File.WriteAllText(SettingsFile,
+                    FreqString() + ";" + _currentMode + ";" + (_chkMute.Checked ? "1" : "0") + ";" + _cmbStep.SelectedIndex + ";" + (_chkCrop.Checked ? "1" : "0") + ";" + (_squelchOn ? "1" : "0") + ";" + (int)_numCropTop.Value + ";" + (int)_numCropBottom.Value);
+            }
+            catch (Exception) { }
+        }
+    }
+}
