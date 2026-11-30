@@ -3,6 +3,13 @@
 Zet bovenaan een blok `## <versie>` voor elke nieuwe versie. De tekst onder dat kopje komt
 automatisch op de downloadpagina en in de updatemelding van het programma.
 
+## 1.0.1.4
+- Nieuw: **RTTY-decoder** (knop onder Weerfax, sneltoets F8) in een apart venster.
+  - Baudot/ITA2 met 45,45, 50, 75 of 100 baud en een shift van 85, 170, 425, 450 of 850 Hz.
+  - Zoekt zelf de mark- en space-toon en kiest zelf de polariteit, zodat USB of LSB niet uitmaakt.
+  - Knoppen voor de RTTY-delen van de amateurbanden en de weerberichten van DWD Pinneberg (147,3, 4583, 7646 en 10100,8 kHz).
+  - Squelch, kopiëren en opslaan als tekst.
+
 ## 1.0.1.3
 - Nieuw: **Controleren op updates** in het tabblad Opties. Het programma kijkt op GitHub of er een nieuwere versie is en kan zichzelf bijwerken.
 - Nieuw: optie **Automatisch controleren op updates** bij het opstarten (staat standaard aan).
