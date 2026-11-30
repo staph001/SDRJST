@@ -3,6 +3,11 @@
 <head>
 <meta charset="utf-8">
 <title>RTTY-decoder</title>
+<script>
+  window.onerror = function (msg, src, line, col) {
+    try { window.chrome.webview.postMessage('jserror:' + msg + ' (' + String(src || '').split('/').pop() + ' regel ' + line + ')'); } catch (e) { }
+  };
+</script>
 <style>
   :root { --bg:#1c1f26; --panel:#282d38; --text:#dcdcdc; --dim:#8c92a0; --accent:#1e6ec8; --title:#96beff; }
   * { box-sizing:border-box; }
