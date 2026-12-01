@@ -29,7 +29,7 @@ namespace SdrTwente
     internal static class AppInfo
     {
         public const string Name = "SDR Twente Template Jan Staphorst";
-        public const string Version = "1.0.1.5";
+        public const string Version = "1.0.1.6";
         public static string Title { get { return Name + " " + Version; } }
     }
 
