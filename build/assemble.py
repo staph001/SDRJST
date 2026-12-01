@@ -41,8 +41,20 @@ parts = [
     ('SstvJs', 'sstv.js'), ('SstvHtml', 'sstv.html'),
     ('FtxJs', 'ftx.js'), ('Ft8Html', 'ft8.html'),
     ('CwJs', 'cw.js'), ('CwHtml', 'cw.html'),
+    ('RttyJs', 'rtty.js'), ('RttyHtml', 'rtty.html'),
     ('FaxJs', 'fax.js'), ('FaxHtml', 'fax.html'),
 ]
+# Controle: elk bestand dat de installer wegschrijft, moet hierboven in 'parts' staan.
+# Anders zou de installer een leeg bestand neerzetten (zoals een zwart RTTY-venster).
+defined = set(v for v, _ in parts)
+used = set(re.findall(r"WriteAllText\(\(Join-Path \$Dest '[^']+'\), \$(\w+)", ps))
+missing = sorted(used - defined)
+if missing:
+    sys.exit('FOUT: de installer gebruikt ' + ', '.join(missing) + ' maar die staan niet in parts in build/assemble.py.')
+for v, name in parts:
+    if not os.path.exists(os.path.join(src, name)):
+        sys.exit('FOUT: ' + name + ' ontbreekt in ' + src)
+
 with open(os.path.join(src, 'sdr.ico'), 'rb') as f:
     b64 = base64.b64encode(f.read()).decode()
 b64l = '\n'.join(b64[i:i + 120] for i in range(0, len(b64), 120))
