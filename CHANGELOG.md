@@ -3,6 +3,10 @@
 Zet bovenaan een blok `## <versie>` voor elke nieuwe versie. De tekst onder dat kopje komt
 automatisch op de downloadpagina en in de updatemelding van het programma.
 
+## 1.0.1.6
+- Hersteld: het RTTY-venster bleef zwart na installeren of bijwerken via GitHub. De installer van GitHub zette lege RTTY-bestanden neer.
+- Het bouwen stopt voortaan met een foutmelding als er een bestand ontbreekt.
+
 ## 1.0.1.5
 - Hulpvensters (SSTV, FT8, CW, RTTY, weerfax) tonen nu een melding als het laden mislukt of blijft hangen, met de reden. Dat helpt bij het opsporen van problemen, zoals een RTTY-venster dat zwart blijft.
 - Duidelijkere melding bij Controleren op updates als er op GitHub nog geen versie staat.
