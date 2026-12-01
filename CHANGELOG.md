@@ -3,6 +3,11 @@
 Zet bovenaan een blok `## <versie>` voor elke nieuwe versie. De tekst onder dat kopje komt
 automatisch op de downloadpagina en in de updatemelding van het programma.
 
+## 1.0.1.7
+- Nieuw: in het DX-cluster zijn de roepnamen (DX en spotter) klikbaar. Een klik opent het station op QRZ.com in een eigen venster.
+- In het QRZ-venster kun je ook zelf een roepnaam intypen. Het venster onthoudt je inlog bij QRZ.com.
+- Afstemmen op een spot: dubbelklik op de frequentie, het land of de info.
+
 ## 1.0.1.6
 - Hersteld: het RTTY-venster bleef zwart na installeren of bijwerken via GitHub. De installer van GitHub zette lege RTTY-bestanden neer.
 - Het bouwen stopt voortaan met een foutmelding als er een bestand ontbreekt.
