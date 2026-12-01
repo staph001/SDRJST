@@ -29,7 +29,7 @@ namespace SdrTwente
     internal static class AppInfo
     {
         public const string Name = "SDR Twente Template Jan Staphorst";
-        public const string Version = "1.0.1.6";
+        public const string Version = "1.0.1.7";
         public static string Title { get { return Name + " " + Version; } }
     }
 
@@ -1233,8 +1233,10 @@ namespace SdrTwente
             "",
             "# DX-cluster",
             "- Rechtsonder staan de nieuwste spots van het DX-cluster DXSummit (tot 30 MHz). De lijst ververst elke minuut.",
-            "- Dubbelklik op een spot (of op de frequentie ervan): de ontvanger gaat direct naar die frequentie. De mode (CW, LSB, USB...) wordt automatisch gekozen uit de spottekst of het bandplan.",
-            "- Rechtsklik op een spot voor: Afstemmen, Afstemmen en loggen (het logvenster opent dan ingevuld met roepnaam, land en info) of Roepnaam kopi\u00EBren.",
+            "- Dubbelklik op een spot (op de frequentie, het land of de info): de ontvanger gaat direct naar die frequentie. De mode (CW, LSB, USB...) wordt automatisch gekozen uit de spottekst of het bandplan.",
+            "- Klik op een blauwe roepnaam (DX of spotter): er opent een venster met dat station op QRZ.com. Klik je daarna op een andere roepnaam, dan verschijnt die in hetzelfde venster. Bovenin kun je ook zelf een roepnaam intypen.",
+            "- Log in het QRZ-venster \u00E9\u00E9n keer in bij QRZ.com (een gratis account is genoeg) om meer gegevens te zien; het venster onthoudt je inlog.",
+            "- Rechtsklik op een spot voor: Afstemmen, Afstemmen en loggen (het logvenster opent dan ingevuld met roepnaam, land en info), DX of spotter opzoeken op QRZ.com, of Roepnaam kopi\u00EBren.",
             "- Met de keuzelijst bovenaan filter je op band.",
             "",
             "# SSTV-ontvangst (plaatjes)",
@@ -1394,6 +1396,117 @@ namespace SdrTwente
     }
 
     // ======================================================================
+    // Venster: station opzoeken op QRZ.com (onthoudt de inlog bij QRZ)
+    // ======================================================================
+    public class QrzForm : Form
+    {
+        private readonly WebView2 _web;
+        private readonly TextBox _txtCall;
+        private readonly Label _lblStatus;
+        private bool _ready;
+        private string _pending;
+        private string _current = "";
+        private DateTime _currentAt = DateTime.MinValue;
+
+        public QrzForm(Icon icon)
+        {
+            Text = "Station opzoeken op QRZ.com - " + AppInfo.Title;
+            Size = new Size(1100, 820);
+            MinimumSize = new Size(640, 480);
+            StartPosition = FormStartPosition.CenterScreen;
+            if (icon != null) Icon = icon;
+            BackColor = Theme.Bg;
+            ForeColor = Theme.Text;
+            Font = new Font("Segoe UI", 9f);
+
+            var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, BackColor = Theme.Header, Padding = new Padding(6, 4, 6, 0), WrapContents = false };
+            var btnBack = Theme.SmallButton("\u25C0 Terug", 74);
+            btnBack.Click += (s, e) => { if (_ready && _web.CoreWebView2.CanGoBack) _web.CoreWebView2.GoBack(); };
+            bar.Controls.Add(btnBack);
+            bar.Controls.Add(new Label { Text = "Roepnaam:", AutoSize = true, ForeColor = Theme.Dim, Margin = new Padding(10, 8, 4, 0) });
+            _txtCall = new TextBox { Width = 120, CharacterCasing = CharacterCasing.Upper, Margin = new Padding(0, 5, 4, 0),
+                                     BackColor = Color.FromArgb(20, 22, 28), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
+            _txtCall.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Lookup(_txtCall.Text, true); } };
+            bar.Controls.Add(_txtCall);
+            var btnFind = Theme.SmallButton("Opzoeken", 80);
+            btnFind.Click += (s, e) => Lookup(_txtCall.Text, true);
+            bar.Controls.Add(btnFind);
+            var btnBrowser = Theme.SmallButton("In browser openen", 130);
+            btnBrowser.Click += (s, e) =>
+            {
+                try
+                {
+                    string url = _ready && _web.CoreWebView2 != null ? _web.CoreWebView2.Source : "https://www.qrz.com/";
+                    System.Diagnostics.Process.Start(url);
+                }
+                catch (Exception) { }
+            };
+            bar.Controls.Add(btnBrowser);
+            _lblStatus = new Label { AutoSize = true, ForeColor = Theme.Dim, Margin = new Padding(12, 8, 0, 0),
+                                     Text = "Log rechtsboven op de QRZ-pagina in voor alle gegevens; het venster onthoudt je inlog." };
+            bar.Controls.Add(_lblStatus);
+
+            _web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.White };
+            Controls.Add(_web);
+            Controls.Add(bar);
+            Load += async (s, e) => await InitAsync();
+        }
+
+        // DXSummit-spotters zien er soms uit als "PA3JST-#" of "DL1ABC-@": alleen de roepnaam houden
+        public static string CleanCall(string call)
+        {
+            call = (call ?? "").Trim().ToUpperInvariant();
+            int dash = call.IndexOf('-');
+            if (dash > 0) call = call.Substring(0, dash);
+            var sb = new StringBuilder();
+            foreach (char c in call) if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '/') sb.Append(c);
+            return sb.ToString().Trim('/');
+        }
+
+        public void Lookup(string call, bool force)
+        {
+            call = CleanCall(call);
+            if (call.Length < 3) return;
+            // een dubbelklik op de roepnaam geeft twee klikken: niet twee keer laden
+            if (!force && call == _current && (DateTime.Now - _currentAt).TotalSeconds < 3) return;
+            _current = call; _currentAt = DateTime.Now;
+            _txtCall.Text = call;
+            Text = call + " op QRZ.com - " + AppInfo.Title;
+            string url = "https://www.qrz.com/db/" + Uri.EscapeDataString(call);
+            if (_ready) _web.CoreWebView2.Navigate(url);
+            else _pending = url;
+        }
+
+        private async Task InitAsync()
+        {
+            try
+            {
+                var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Util.DataDir, "WebView2-qrz"));
+                await _web.EnsureCoreWebView2Async(env);
+                _web.CoreWebView2.Settings.IsStatusBarEnabled = true;
+                // links die een nieuw venster willen openen, gewoon in dit venster tonen
+                _web.CoreWebView2.NewWindowRequested += (s, e) =>
+                {
+                    e.Handled = true;
+                    try { _web.CoreWebView2.Navigate(e.Uri); } catch (Exception) { }
+                };
+                _web.CoreWebView2.NavigationCompleted += (s, e) =>
+                {
+                    if (!e.IsSuccess)
+                        _lblStatus.Text = "QRZ.com is niet bereikbaar (" + e.WebErrorStatus + "). Controleer de internetverbinding.";
+                };
+                _ready = true;
+                _web.CoreWebView2.Navigate(_pending ?? "https://www.qrz.com/");
+                _pending = null;
+            }
+            catch (Exception ex)
+            {
+                _lblStatus.Text = "Venster kon niet starten: " + ex.Message;
+            }
+        }
+    }
+
+    // ======================================================================
     // Venster: DX-cluster (spots van DXSummit.fi)
     // ======================================================================
     internal class DxSpot
@@ -1448,7 +1561,7 @@ namespace SdrTwente
             head.Controls.Add(btn);
 
             _lblInfo = new Label { Dock = DockStyle.Bottom, Height = 20, ForeColor = Theme.Dim, Padding = new Padding(6, 3, 0, 0), Font = new Font("Segoe UI", 8f),
-                                   Text = "Dubbelklik op een spot om af te stemmen; rechtsklik om te loggen." };
+                                   Text = "Klik op een roepnaam voor QRZ.com; dubbelklik op een spot om af te stemmen." };
 
             _grid = new DataGridView { Dock = DockStyle.Fill };
             Theme.StyleGrid(_grid);
@@ -1463,11 +1576,27 @@ namespace SdrTwente
             _grid.Columns["khz"].DefaultCellStyle.Format = "0.0";
             _grid.Columns["khz"].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
             _grid.Columns["dx"].Width = 80;
-            _grid.Columns["dx"].DefaultCellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            _grid.Columns["dx"].DefaultCellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Bold | FontStyle.Underline);
+            _grid.Columns["dx"].DefaultCellStyle.ForeColor = LinkColor;
+            _grid.Columns["dx"].ToolTipText = "Klik op een roepnaam om het station op QRZ.com op te zoeken";
             _grid.Columns["land"].Width = 150;
             _grid.Columns["info"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
             _grid.Columns["de"].Width = 80;
-            _grid.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) TuneSelected(false); };
+            _grid.Columns["de"].DefaultCellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Underline);
+            _grid.Columns["de"].DefaultCellStyle.ForeColor = LinkColor;
+            _grid.Columns["de"].ToolTipText = "Klik op de spotter om die op QRZ.com op te zoeken";
+            _grid.ShowCellToolTips = true;
+            // klik op een roepnaam (DX of spotter): opzoeken op QRZ.com
+            _grid.CellClick += (s, e) =>
+            {
+                if (e.RowIndex < 0 || !IsCallColumn(e.ColumnIndex)) return;
+                var v = _grid.Rows[e.RowIndex].Cells[e.ColumnIndex].Value;
+                if (v != null) _main.OpenQrz(Convert.ToString(v));
+            };
+            _grid.CellMouseEnter += (s, e) => { _grid.Cursor = e.RowIndex >= 0 && IsCallColumn(e.ColumnIndex) ? Cursors.Hand : Cursors.Default; };
+            _grid.MouseLeave += (s, e) => { _grid.Cursor = Cursors.Default; };
+            // dubbelklik elders in de regel: afstemmen (op een roepnaam opent de klik al QRZ.com)
+            _grid.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0 && !IsCallColumn(e.ColumnIndex)) TuneSelected(false); };
             _grid.CellMouseDown += (s, e) =>
             {
                 if (e.Button == MouseButtons.Right && e.RowIndex >= 0)
@@ -1479,6 +1608,16 @@ namespace SdrTwente
             var menu = new ContextMenuStrip();
             menu.Items.Add("Afstemmen", null, (s, e) => TuneSelected(false));
             menu.Items.Add("Afstemmen en loggen...", null, (s, e) => TuneSelected(true));
+            menu.Items.Add("DX opzoeken op QRZ.com", null, (s, e) =>
+            {
+                var sp = Selected();
+                if (sp != null) _main.OpenQrz(sp.Dx);
+            });
+            menu.Items.Add("Spotter opzoeken op QRZ.com", null, (s, e) =>
+            {
+                var sp = Selected();
+                if (sp != null && sp.Spotter.Length > 0) _main.OpenQrz(sp.Spotter);
+            });
             menu.Items.Add("Roepnaam kopi\u00EBren", null, (s, e) =>
             {
                 var sp = Selected();
@@ -1581,7 +1720,16 @@ namespace SdrTwente
             }
             if (keepDx == null) _grid.ClearSelection();
             if (firstRow > 0 && firstRow < _grid.Rows.Count) { try { _grid.FirstDisplayedScrollingRowIndex = firstRow; } catch (Exception) { } }
-            _lblInfo.Text = n + " spots  |  bijgewerkt " + DateTime.UtcNow.ToString("HH:mm") + " UTC  |  dubbelklik = afstemmen, rechtsklik = loggen";
+            _lblInfo.Text = n + " spots  |  bijgewerkt " + DateTime.UtcNow.ToString("HH:mm") + " UTC  |  klik op roepnaam = QRZ.com, dubbelklik = afstemmen";
+        }
+
+        private static readonly Color LinkColor = Color.FromArgb(120, 180, 255);
+
+        private bool IsCallColumn(int col)
+        {
+            if (col < 0 || col >= _grid.Columns.Count) return false;
+            string n = _grid.Columns[col].Name;
+            return n == "dx" || n == "de";
         }
 
         private DxSpot Selected()
@@ -2015,6 +2163,23 @@ namespace SdrTwente
         private SplitContainer _rightSplit;
         private HfConditionsView _hf;
         private HelpForm _helpForm;
+        private QrzForm _qrzForm;
+
+        public void OpenQrz(string call)
+        {
+            if (_qrzForm == null || _qrzForm.IsDisposed)
+            {
+                _qrzForm = new QrzForm(Icon);
+                _qrzForm.FormClosed += (s, e) => { _qrzForm = null; };
+                _qrzForm.Show();
+            }
+            else
+            {
+                if (_qrzForm.WindowState == FormWindowState.Minimized) _qrzForm.WindowState = FormWindowState.Normal;
+                _qrzForm.Activate();
+            }
+            _qrzForm.Lookup(call, false);
+        }
         private ToolForm _sstvForm;
         private ToolForm _ft8Form;
         private ToolForm _cwForm;
