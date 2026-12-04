@@ -295,11 +295,28 @@
       var q = el.getBoundingClientRect(), t = q.top + sy, b = q.bottom + sy;
       var overlapX = (q.right + sx) > box.left && (q.left + sx) < box.right;
       if (!overlapX) continue;
-      // frequentieschaal direct onder de waterval
-      if (t >= wfBottom - 4 && t <= wfBottom + 30) { if (b > box.bottom) box.bottom = b; continue; }
       // overlay-canvas over de waterval heen (bijv. afstemlijn), mag iets onder de waterval uitsteken
       if (t >= wfTop - 4 && t < wfBottom && b > box.bottom && b <= wfBottom + 200) box.bottom = b;
     }
+    // Strook(en) direct onder de waterval: frequentieschaal en de gele afstemmarkering.
+    // Herhaal zolang er een smalle strook (canvas of plaatje) aansluit, maar niet verder
+    // dan 90 px onder de waterval, zodat de knoppen van de pagina buiten beeld blijven.
+    var imgs = document.getElementsByTagName('img'), all = [], grew = true;
+    for (i = 0; i < c.length; i++) all.push(c[i]);
+    for (i = 0; i < imgs.length; i++) all.push(imgs[i]);
+    while (grew) {
+      grew = false;
+      for (i = 0; i < all.length; i++) {
+        el = all[i];
+        if (el === wf || el.offsetWidth < 150 || el.offsetHeight < 2 || el.offsetHeight > 60) continue;
+        var q2 = el.getBoundingClientRect(), t2 = q2.top + sy, b2 = q2.bottom + sy;
+        if ((q2.right + sx) <= box.left || (q2.left + sx) >= box.right) continue;
+        if (t2 >= box.bottom - 4 && t2 <= box.bottom + 20 && b2 > box.bottom && b2 <= wfBottom + 90) {
+          box.bottom = b2; grew = true;
+        }
+      }
+    }
+    box.bottom += 4;   // de groene lijn onder de afstemmarkering net in beeld
     return box;
   }
 
