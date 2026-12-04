@@ -3,6 +3,11 @@
 Zet bovenaan een blok `## <versie>` voor elke nieuwe versie. De tekst onder dat kopje komt
 automatisch op de downloadpagina en in de updatemelding van het programma.
 
+## 1.0.1.8
+- Nieuw: een ouderwetse **S-meter** met naald onder de frequentie. Je ziet de signaalsterkte in S-punten (S1 t/m S9 en +10 t/m +60 dB), met piekstreepje en de waarde in dBm.
+- Het bovenste deel rechts is nu precies zo hoog als de waterval; je ziet geen knoppen van de WebSDR-pagina meer. Het DX-cluster eronder is daardoor hoger.
+- In het rechtermuismenu van het DX-cluster is "Spotter opzoeken op QRZ.com" weggehaald. Klikken op de roepnaam van de spotter opent QRZ.com nog steeds.
+
 ## 1.0.1.7
 - Nieuw: in het DX-cluster zijn de roepnamen (DX en spotter) klikbaar. Een klik opent het station op QRZ.com in een eigen venster.
 - In het QRZ-venster kun je ook zelf een roepnaam intypen. Het venster onthoudt je inlog bij QRZ.com.
