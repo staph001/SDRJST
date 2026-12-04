@@ -393,4 +393,37 @@
       return 'none';
     } catch (e) { return 'err:' + e; }
   };
+
+  // ------------------------------------------------------------------
+  // 4. S-meter: lees de signaalsterkte die de WebSDR-pagina toont ("-93.5 dBm; peak ...")
+  // ------------------------------------------------------------------
+  var smEl = null;
+  var DBM = /(-?\d+(?:[.,]\d+)?)\s*dBm/;
+  function findSmeter() {
+    var ids = ['numericalsmeter', 'smeternum', 'smeter'], i, el;
+    for (i = 0; i < ids.length; i++) {
+      el = document.getElementById(ids[i]);
+      if (el && el.tagName !== 'CANVAS') return { el: el, own: true };
+    }
+    // zoek de tekst "dBm" en neem het kleinste element dat er een getal voor heeft
+    var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false), n;
+    while ((n = w.nextNode())) {
+      if (n.nodeValue.indexOf('dBm') < 0) continue;
+      el = n.parentNode;
+      for (i = 0; el && i < 3; i++, el = el.parentNode) {
+        if (DBM.test(el.textContent || '') || /\?\s*dBm/.test(el.textContent || '')) return { el: el, own: false };
+      }
+    }
+    return null;
+  }
+  window.__sdrSmeter = function () {
+    try {
+      if (!smEl || !document.contains(smEl.el)) smEl = findSmeter();
+      if (!smEl) return 'none';
+      var t = (smEl.el.textContent || '').replace(/\u2212/g, '-');
+      var m = smEl.own ? t.match(/-?\d+(?:[.,]\d+)?/) : t.match(DBM);
+      if (!m) return 'wait';
+      return m[smEl.own ? 0 : 1].replace(',', '.');
+    } catch (e) { return 'err:' + e; }
+  };
 })();

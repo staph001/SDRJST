@@ -29,7 +29,7 @@ namespace SdrTwente
     internal static class AppInfo
     {
         public const string Name = "SDR Twente Template Jan Staphorst";
-        public const string Version = "1.0.1.7";
+        public const string Version = "1.0.1.8";
         public static string Title { get { return Name + " " + Version; } }
     }
 
@@ -688,6 +688,232 @@ namespace SdrTwente
         }
     }
 
+    // ----------------------------------------------------------------------
+    // Ouderwetse analoge S-meter (verlichte wijzerplaat met naald)
+    // Schaal volgens IARU Regio 1 (HF): S9 = -73 dBm, 6 dB per S-punt, daarboven +10 t/m +60 dB.
+    // ----------------------------------------------------------------------
+    public class SMeter : Control
+    {
+        private const double S9Pos = 0.62;          // deel van de schaal tot en met S9
+        private const double ArcHalf = 42.0;        // halve boog in graden
+
+        private bool _active;
+        private bool _hasValue;
+        private double _dbm = -140;
+        private double _target;                     // 0..1
+        private double _pos;                        // 0..1, naald
+        private double _peak;                       // 0..1
+        private DateTime _peakTime = DateTime.MinValue;
+        private readonly Timer _anim;
+
+        public SMeter()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Size = new Size(290, 96);
+            _anim = new Timer { Interval = 30 };
+            _anim.Tick += (s, e) => Step();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) _anim.Dispose();
+            base.Dispose(disposing);
+        }
+
+        // Ontvanger aan/uit: bij uit gaat het lampje uit en zakt de naald naar nul
+        public bool Active
+        {
+            get { return _active; }
+            set
+            {
+                if (_active == value) return;
+                _active = value;
+                if (!value) { _hasValue = false; _target = 0; }
+                _anim.Start();
+                Invalidate();
+            }
+        }
+
+        public void SetDbm(double dbm)
+        {
+            _dbm = dbm;
+            _hasValue = true;
+            _target = DbmToPos(dbm);
+            if (_target >= _peak) { _peak = _target; _peakTime = DateTime.Now; }
+            _anim.Start();
+        }
+
+        public void SetNoValue()
+        {
+            if (!_hasValue && _target == 0) return;
+            _hasValue = false;
+            _target = 0;
+            _anim.Start();
+            Invalidate();
+        }
+
+        public static double DbmToPos(double dbm)
+        {
+            if (dbm <= -73)
+                return Math.Max(0, (dbm + 127.0) / 54.0) * S9Pos;
+            return S9Pos + Math.Min(60.0, dbm + 73.0) / 60.0 * (1 - S9Pos);
+        }
+
+        public static string SText(double dbm)
+        {
+            if (dbm <= -73)
+            {
+                int s = (int)Math.Round((dbm + 127.0) / 6.0);
+                return "S" + Math.Max(0, Math.Min(9, s));
+            }
+            return "S9+" + (int)Math.Round(dbm + 73.0);
+        }
+
+        private void Step()
+        {
+            double d = _target - _pos;
+            // snel omhoog, langzaam terug, zoals een echte meter
+            _pos += d * (d > 0 ? 0.45 : 0.10);
+            if ((DateTime.Now - _peakTime).TotalSeconds > 2.0 && _peak > _pos)
+                _peak = Math.Max(_pos, _peak - 0.01);
+            if (Math.Abs(d) < 0.002 && (_peak <= _pos + 0.002 || !_hasValue))
+            {
+                _pos = _target;
+                if (!_hasValue) _peak = _pos;
+                _anim.Stop();
+            }
+            Invalidate();
+        }
+
+        private PointF OnArc(float cx, float cy, float r, double pos)
+        {
+            double a = (-ArcHalf + pos * 2 * ArcHalf) * Math.PI / 180.0;
+            return new PointF(cx + (float)(Math.Sin(a) * r), cy - (float)(Math.Cos(a) * r));
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            g.Clear(Parent != null ? Parent.BackColor : Color.FromArgb(30, 33, 40));
+
+            var outer = new Rectangle(0, 0, Width - 1, Height - 1);
+            var face = Rectangle.Inflate(outer, -5, -5);
+
+            // behuizing
+            using (var path = Rounded(outer, 8))
+            using (var br = new LinearGradientBrush(outer, Color.FromArgb(70, 72, 78), Color.FromArgb(20, 21, 24), 90f))
+                g.FillPath(br, path);
+
+            // wijzerplaat: warm verlicht als de ontvanger aan staat
+            Color c1 = _active ? Color.FromArgb(255, 236, 178) : Color.FromArgb(150, 140, 112);
+            Color c2 = _active ? Color.FromArgb(232, 190, 104) : Color.FromArgb(110, 100, 78);
+            using (var path = Rounded(face, 5))
+            {
+                using (var br = new PathGradientBrush(path))
+                {
+                    br.CenterPoint = new PointF(face.X + face.Width / 2f, face.Y + face.Height * 0.35f);
+                    br.CenterColor = c1;
+                    br.SurroundColors = new[] { c2 };
+                    g.FillPath(br, path);
+                }
+                g.SetClip(path);
+            }
+
+            float cx = face.X + face.Width / 2f;
+            float cy = face.Bottom + face.Height * 0.95f;   // draaipunt onder de wijzerplaat
+            float r = cy - face.Y - 20;                     // straal van de schaalboog
+
+            Color ink = Color.FromArgb(30, 26, 20);
+            Color red = Color.FromArgb(200, 30, 25);
+            float arcDeg = (float)(2 * ArcHalf);
+            var arcRect = new RectangleF(cx - r, cy - r, 2 * r, 2 * r);
+            float start = -90f - (float)ArcHalf;
+            using (var pBlack = new Pen(ink, 1.6f))
+                g.DrawArc(pBlack, arcRect, start, (float)(arcDeg * S9Pos));
+            using (var pRed = new Pen(red, 4f))
+                g.DrawArc(pRed, new RectangleF(cx - r + 2, cy - r + 2, 2 * r - 4, 2 * r - 4),
+                          start + (float)(arcDeg * S9Pos), (float)(arcDeg * (1 - S9Pos)));
+
+            using (var fNum = new Font("Arial", 8.5f, FontStyle.Bold))
+            using (var fSmall = new Font("Arial", 7.5f, FontStyle.Bold))
+            using (var bInk = new SolidBrush(ink))
+            using (var bRed = new SolidBrush(red))
+            using (var pTick = new Pen(ink, 1.4f))
+            using (var pTickR = new Pen(red, 1.6f))
+            {
+                var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+                for (int s = 0; s <= 9; s++)
+                {
+                    double p = s / 9.0 * S9Pos;
+                    bool major = (s % 2 == 1) || s == 9;
+                    g.DrawLine(pTick, OnArc(cx, cy, r, p), OnArc(cx, cy, r - (major ? 9 : 5), p));
+                    if (major && s > 0)
+                    {
+                        var t = OnArc(cx, cy, r + 9, p);
+                        g.DrawString(s.ToString(), fNum, bInk, t, sf);
+                    }
+                }
+                for (int db = 10; db <= 60; db += 10)
+                {
+                    double p = S9Pos + db / 60.0 * (1 - S9Pos);
+                    bool major = db % 20 == 0;
+                    g.DrawLine(pTickR, OnArc(cx, cy, r, p), OnArc(cx, cy, r - (major ? 9 : 5), p));
+                    if (major) g.DrawString("+" + db, fSmall, bRed, OnArc(cx, cy, r + 9, p), sf);
+                }
+                g.DrawString("S", fNum, bInk, new PointF(face.X + 10, face.Y + 10), sf);
+                g.DrawString("dB", fSmall, bRed, new PointF(face.Right - 12, face.Y + 10), sf);
+
+                // uitlezing onderin
+                string read = !_active ? "ontvanger uit"
+                            : !_hasValue ? "geen meting"
+                            : SText(_dbm) + "   " + Math.Round(_dbm).ToString(CultureInfo.InvariantCulture) + " dBm";
+                using (var fRead = new Font("Arial", 7.5f))
+                using (var bRead = new SolidBrush(Color.FromArgb(_active ? 120 : 90, 60, 50, 35)))
+                    g.DrawString(read, fRead, bRead, new PointF(cx, face.Bottom - 10), sf);
+                g.DrawString("SIGNAL", fSmall, bInk, new PointF(cx, face.Y + face.Height * 0.52f), sf);
+            }
+
+            // piekwaarde: klein rood streepje
+            if (_active && _hasValue && _peak > _pos + 0.01)
+                using (var pp = new Pen(Color.FromArgb(170, red), 2f))
+                    g.DrawLine(pp, OnArc(cx, cy, r - 1, _peak), OnArc(cx, cy, r - 12, _peak));
+
+            // naald met schaduw
+            PointF tip = OnArc(cx, cy, r + 2, _pos);
+            PointF baseP = OnArc(cx, cy, r * 0.55f, _pos);
+            using (var ps = new Pen(Color.FromArgb(60, 0, 0, 0), 2.5f))
+                g.DrawLine(ps, baseP.X + 2, baseP.Y + 2, tip.X + 2, tip.Y + 2);
+            using (var pn = new Pen(Color.FromArgb(25, 20, 18), 1.8f))
+                g.DrawLine(pn, baseP, tip);
+
+            // glanzend glas
+            g.ResetClip();
+            var glass = new Rectangle(face.X, face.Y, face.Width, face.Height / 2);
+            using (var path = Rounded(glass, 5))
+            using (var br = new LinearGradientBrush(glass, Color.FromArgb(70, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90f))
+                g.FillPath(br, path);
+            // donkere afdekstrip onderaan waaronder het draaipunt zit
+            var cover = new Rectangle(face.X, face.Bottom - 4, face.Width, 4);
+            using (var br = new SolidBrush(Color.FromArgb(40, 30, 25, 20)))
+                g.FillRectangle(br, cover);
+        }
+
+        private static GraphicsPath Rounded(Rectangle r, int rad)
+        {
+            var p = new GraphicsPath();
+            int d = rad * 2;
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+    }
+
     // ======================================================================
     // Venster: station loggen / bewerken
     // ======================================================================
@@ -1222,6 +1448,12 @@ namespace SdrTwente
             "- Druk op \"Stop\" en kies waar je het bestand wilt opslaan. Standaard: Muziek\\SDR Twente opnamen.",
             "- In de bestandsnaam staan frequentie, mode en UTC-tijd.",
             "",
+            "# S-meter",
+            "- Onder de frequentie staat een ouderwetse S-meter. De naald toont de signaalsterkte die de WebSDR meet binnen het doorlaatfilter.",
+            "- Schaal volgens IARU Regio 1: S9 = -73 dBm, elk S-punt is 6 dB. Boven S9 loopt de schaal in rood door tot +60 dB.",
+            "- Het rode streepje is de piekwaarde van de laatste twee seconden. Onderin staat de waarde ook in cijfers (bijv. S7  -85 dBm).",
+            "- Staat er 'geen meting', dan geeft de WebSDR-pagina (nog) geen signaalsterkte door; wacht even of zet de ontvanger uit en aan.",
+            "",
             "# Geheugenplaatsen",
             "- Druk op SAVE (of Ctrl+S) en klik daarna op een plaats M1 t/m M16. Frequentie en mode worden opgeslagen; je kunt een naam geven.",
             "- Klik op een gevulde plaats om erop af te stemmen.",
@@ -1236,7 +1468,8 @@ namespace SdrTwente
             "- Dubbelklik op een spot (op de frequentie, het land of de info): de ontvanger gaat direct naar die frequentie. De mode (CW, LSB, USB...) wordt automatisch gekozen uit de spottekst of het bandplan.",
             "- Klik op een blauwe roepnaam (DX of spotter): er opent een venster met dat station op QRZ.com. Klik je daarna op een andere roepnaam, dan verschijnt die in hetzelfde venster. Bovenin kun je ook zelf een roepnaam intypen.",
             "- Log in het QRZ-venster \u00E9\u00E9n keer in bij QRZ.com (een gratis account is genoeg) om meer gegevens te zien; het venster onthoudt je inlog.",
-            "- Rechtsklik op een spot voor: Afstemmen, Afstemmen en loggen (het logvenster opent dan ingevuld met roepnaam, land en info), DX of spotter opzoeken op QRZ.com, of Roepnaam kopi\u00EBren.",
+            "- Rechtsklik op een spot voor: Afstemmen, Afstemmen en loggen (het logvenster opent dan ingevuld met roepnaam, land en info), DX opzoeken op QRZ.com, of Roepnaam kopi\u00EBren.",
+            "- Het bovenste deel rechts past zich vanzelf aan zodat je alleen de waterval ziet; het DX-cluster krijgt de rest. Sleep je de scheidingslijn zelf, dan blijft die staan tot je het programma opnieuw start.",
             "- Met de keuzelijst bovenaan filter je op band.",
             "",
             "# SSTV-ontvangst (plaatjes)",
@@ -1612,11 +1845,6 @@ namespace SdrTwente
             {
                 var sp = Selected();
                 if (sp != null) _main.OpenQrz(sp.Dx);
-            });
-            menu.Items.Add("Spotter opzoeken op QRZ.com", null, (s, e) =>
-            {
-                var sp = Selected();
-                if (sp != null && sp.Spotter.Length > 0) _main.OpenQrz(sp.Spotter);
             });
             menu.Items.Add("Roepnaam kopi\u00EBren", null, (s, e) =>
             {
@@ -2161,6 +2389,10 @@ namespace SdrTwente
         private Timer _recTimer;
         private Timer _recEndTimer;
         private SplitContainer _rightSplit;
+        private bool _userSizedSplit;
+        private SMeter _smeter;
+        private Timer _smeterTimer;
+        private bool _smeterBusy;
         private HfConditionsView _hf;
         private HelpForm _helpForm;
         private QrzForm _qrzForm;
@@ -2252,6 +2484,17 @@ namespace SdrTwente
             _clockTimer.Interval = 1000;
             _clockTimer.Tick += (s, e) => { _lblUtc.Text = "UTC " + DateTime.UtcNow.ToString("yyyy-MM-dd  HH:mm:ss", Inv); };
             _clockTimer.Start();
+
+            // S-meter vijf keer per seconde bijwerken
+            _smeterTimer = new Timer { Interval = 200 };
+            _smeterTimer.Tick += async (s, e) =>
+            {
+                if (_smeterBusy) return;
+                _smeterBusy = true;
+                try { await UpdateSmeterAsync(); }
+                finally { _smeterBusy = false; }
+            };
+            _smeterTimer.Start();
 
             _cropTimer = new Timer { Interval = 700 };
             _cropTimer.Tick += async (s, e) => { _cropTimer.Stop(); await ApplyCropAsync(); };
@@ -2591,6 +2834,11 @@ namespace SdrTwente
                 Text = "UTC",
             };
             top.Controls.Add(_lblUtc);
+
+            // analoge S-meter
+            _smeter = new SMeter { Width = 290, Height = 96, Margin = new Padding(0, 0, 0, 6) };
+            _tips.SetToolTip(_smeter, "S-meter: signaalsterkte van de WebSDR (S9 = -73 dBm, 6 dB per S-punt).");
+            top.Controls.Add(_smeter);
 
             // draaiknop + stapgrootte
             var knobRow = new FlowLayoutPanel { Width = 290, Height = 154, Margin = Padding.Empty };
@@ -2950,6 +3198,8 @@ namespace SdrTwente
                 SplitterWidth = 5,
             };
             _split.Panel2.Controls.Add(_rightSplit);
+            // alleen slepen door de gebruiker telt; dan passen we de hoogte niet meer automatisch aan
+            _rightSplit.SplitterMoving += (s, e) => { _userSizedSplit = true; };
 
             _web = new WebView2();
             _web.Dock = DockStyle.Fill;
@@ -3407,6 +3657,20 @@ namespace SdrTwente
                 await Task.Delay(600);
                 await RunJsAsync(CropCall());
             }
+            FitWaterfallPanel(bandH * scale * want);
+        }
+
+        // Maakt het bovenste deel rechts precies zo hoog als de waterval, zodat er geen knoppen
+        // van de WebSDR-pagina onder zichtbaar zijn; het DX-cluster krijgt de ruimte die overblijft.
+        // Doet niets meer zodra de gebruiker de scheidingslijn zelf heeft versleept.
+        private void FitWaterfallPanel(double bandScreenH)
+        {
+            if (_userSizedSplit || _rightSplit == null || bandScreenH <= 0) return;
+            int want = (int)Math.Ceiling(bandScreenH) + 2;
+            int max = _rightSplit.Height - _rightSplit.Panel2MinSize - _rightSplit.SplitterWidth;
+            want = Math.Max(_rightSplit.Panel1MinSize, Math.Min(max, want));
+            if (Math.Abs(want - _rightSplit.SplitterDistance) < 3) return;
+            try { _rightSplit.SplitterDistance = want; } catch (Exception) { }
         }
 
         // ------------------------------------------------------------------
@@ -3689,6 +3953,19 @@ namespace SdrTwente
             {
                 SetStatus("Afgestemd op " + FreqString() + " kHz " + Util.ModeLabel(_currentMode) + ".");
             }
+        }
+
+        private async Task UpdateSmeterAsync()
+        {
+            bool on = _receiverOn && _pageLoaded && _webReady;
+            _smeter.Active = _receiverOn;
+            if (!on) return;
+            string r = await RunJsAsync("window.__sdrSmeter ? window.__sdrSmeter() : 'noscript'");
+            double dbm;
+            if (r != null && double.TryParse(r, NumberStyles.Float, Inv, out dbm) && dbm > -200 && dbm < 50)
+                _smeter.SetDbm(dbm);
+            else
+                _smeter.SetNoValue();
         }
 
         private async Task PollPageAsync()
