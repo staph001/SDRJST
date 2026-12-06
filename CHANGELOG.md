@@ -3,6 +3,10 @@
 Zet bovenaan een blok `## <versie>` voor elke nieuwe versie. De tekst onder dat kopje komt
 automatisch op de downloadpagina en in de updatemelding van het programma.
 
+## 1.0.1.9
+- Nieuw: in het tabblad **Opties** kies je de **ontvanger**: WebSDR Twente of WebSDR Maasbree. Het programma onthoudt je keuze. Staat de ontvanger aan, dan schakelt hij meteen over op dezelfde frequentie.
+- Nieuw: **Hoogte waterval** (tabblad Opties, standaard 75%). De waterval wordt lager en het DX-cluster eronder hoger. De frequentieschaal met de gele afstemmarkering blijft gewoon zichtbaar en klikbaar. Zet op 100% voor de volledige waterval.
+
 ## 1.0.1.8
 - Nieuw: een ouderwetse **S-meter** met naald onder de frequentie. Je ziet de signaalsterkte in S-punten (S1 t/m S9 en +10 t/m +60 dB), met piekstreepje en de waarde in dBm.
 - Het bovenste deel rechts is nu precies zo hoog als de waterval; je ziet geen knoppen van de WebSDR-pagina meer. Het DX-cluster eronder is daardoor hoger.
