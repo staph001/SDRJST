@@ -29,7 +29,7 @@ namespace SdrTwente
     internal static class AppInfo
     {
         public const string Name = "SDR Twente Template Jan Staphorst";
-        public const string Version = "1.0.1.9";
+        public const string Version = "1.0.1.10";
         public static string Title { get { return Name + " " + Version; } }
     }
 
@@ -234,16 +234,16 @@ namespace SdrTwente
 
             Controls.Add(new Label
             {
-                Text = "Koppeling met " + Receivers.Current.Naam,
+                Text = "Koppeling met SDR Twente",
                 Left = 100, Top = 20, Width = 380, Height = 28,
                 Font = new Font("Segoe UI", 13f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(150, 190, 255),
             });
             Controls.Add(new Label
             {
-                Text = "Dit programma maakt nu een koppeling met de WebSDR-ontvanger van " +
-                       Receivers.Current.Plaats + ".\n\n" + Receivers.Current.Url +
-                       "\n\nEen andere ontvanger kies je in het tabblad Opties.",
+                Text = "Dit programma maakt nu een koppeling met de WebSDR-ontvanger van de " +
+                       "Universiteit Twente (University of Twente) in Enschede.\n\n" +
+                       "http://websdr.ewi.utwente.nl:8901/",
                 Left = 100, Top = 54, Width = 380, Height = 90,
             });
             Controls.Add(new Label
@@ -297,56 +297,6 @@ namespace SdrTwente
         public double Khz;
         public string Mode;
         public Preset(string naam, double khz, string mode) { Naam = naam; Khz = khz; Mode = mode; }
-    }
-
-    // De WebSDR-ontvangers waaruit je kunt kiezen (tabblad Opties). Allemaal PA3FWM-WebSDR's,
-    // zodat afstemmen, decoders, S-meter en squelch op dezelfde manier werken.
-    internal class Receiver
-    {
-        public string Naam;
-        public string Url;
-        public string Plaats;
-        public Receiver(string naam, string url, string plaats) { Naam = naam; Url = url; Plaats = plaats; }
-    }
-
-    internal static class Receivers
-    {
-        public static readonly Receiver[] All =
-        {
-            new Receiver("WebSDR Twente",   "http://websdr.ewi.utwente.nl:8901/",  "de Universiteit Twente in Enschede"),
-            new Receiver("WebSDR Maasbree", "http://sdr.websdrmaasbree.nl:8901/", "Maasbree (Limburg)"),
-        };
-
-        private static int _index = -1;
-        private static string FileName { get { return Path.Combine(Util.DataDir, "ontvanger.txt"); } }
-
-        public static int Index
-        {
-            get
-            {
-                if (_index < 0)
-                {
-                    _index = 0;
-                    try
-                    {
-                        int i;
-                        if (File.Exists(FileName) && int.TryParse(File.ReadAllText(FileName).Trim(), out i) && i >= 0 && i < All.Length)
-                            _index = i;
-                    }
-                    catch (Exception) { }
-                }
-                return _index;
-            }
-            set
-            {
-                if (value < 0 || value >= All.Length) return;
-                _index = value;
-                try { Directory.CreateDirectory(Util.DataDir); File.WriteAllText(FileName, value.ToString(CultureInfo.InvariantCulture)); }
-                catch (Exception) { }
-            }
-        }
-
-        public static Receiver Current { get { return All[Index]; } }
     }
 
     internal class MemorySlot
@@ -1476,7 +1426,7 @@ namespace SdrTwente
         private static readonly string[] HelpText =
         {
             "# " + AppInfo.Title,
-            "Met dit programma luister je naar een WebSDR-ontvanger: die van de Universiteit Twente (http://websdr.ewi.utwente.nl:8901/) of die in Maasbree (http://sdr.websdrmaasbree.nl:8901/). Het programma bedient de ontvanger, houdt een logboek bij en toont een DX-cluster en de HF-condities.",
+            "Met dit programma luister je naar de WebSDR-ontvanger van de Universiteit Twente (http://websdr.ewi.utwente.nl:8901/). Het programma bedient de ontvanger, houdt een logboek bij en toont een DX-cluster en de HF-condities.",
             "",
             "# Ontvanger aan en uit",
             "- Druk op de groene knop \"Ontvanger AAN\" om verbinding te maken. Het geluid start vanzelf.",
@@ -1576,12 +1526,10 @@ namespace SdrTwente
             "- Staat het uit, dan gaat het geluid ongewijzigd naar de luidspreker. De decoders (SSTV, FT8, CW, weerfax) krijgen altijd het onbewerkte geluid.",
             "",
             "# Opties",
-            "- Ontvanger: kies WebSDR Twente of WebSDR Maasbree. Het programma onthoudt je keuze; staat de ontvanger aan, dan wordt meteen de andere WebSDR geladen op dezelfde frequentie.",
             "- Geluid dempen (mute): het geluid gaat uit, opnemen blijft werken.",
             "- Toon rechterdeel: verbergt of toont waterval en DX-cluster (compact venster).",
             "- Alleen waterval + afstemmarkering: zet uit om de volledige WebSDR-pagina te zien.",
             "- Rand boven/onder: toon meer of minder van de pagina rond de waterval (in pixels).",
-            "- Hoogte waterval: maakt de waterval lager (in procent), zodat het DX-cluster eronder meer ruimte krijgt. De frequentieschaal met de gele afstemmarkering blijft altijd zichtbaar. Zet op 100 voor de volledige waterval.",
             "- Pagina herladen: laadt de WebSDR-pagina opnieuw.",
             "- Map met logboek / opnamen openen.",
             "- Pagina-info kopi\u00EBren: handig bij problemen met de weergave van de waterval.",
@@ -1613,7 +1561,6 @@ namespace SdrTwente
             "",
             "# Bronnen",
             "- WebSDR: Universiteit Twente (PA3FWM), http://websdr.ewi.utwente.nl:8901/",
-            "- WebSDR: Maasbree (PE0MJX en PA0SIM), http://sdr.websdrmaasbree.nl:8901/",
             "- HF-condities: HamQSL.com (N0NBH)",
             "- DX-cluster: DXSummit.fi",
         };
@@ -2378,7 +2325,7 @@ namespace SdrTwente
     // ======================================================================
     public class MainForm : Form
     {
-        private static string BaseUrl { get { return Receivers.Current.Url; } }
+        private const string BaseUrl = "http://websdr.ewi.utwente.nl:8901/";
         private const int MemoryCount = 16;
         private static readonly CultureInfo Inv = Util.Inv;
         private static readonly string[] Modes = Util.Modes;
@@ -2428,8 +2375,6 @@ namespace SdrTwente
         private CheckBox _chkCrop;
         private NumericUpDown _numCropTop;
         private NumericUpDown _numCropBottom;
-        private NumericUpDown _numWfHeight;
-        private ComboBox _cmbReceiver;
         private Button _btnSquelch;
         private Button _btnRec;
         private bool _squelchOn;
@@ -3150,13 +3095,6 @@ namespace SdrTwente
 
             // -- tabblad Opties -------------------------------------------
             var oPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(6), AutoScroll = true };
-            oPanel.Controls.Add(MakeHeader("Ontvanger"));
-            _cmbReceiver = new ComboBox { Width = 284, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 8) };
-            foreach (var rcv in Receivers.All) _cmbReceiver.Items.Add(rcv.Naam);
-            _cmbReceiver.SelectedIndex = Receivers.Index;
-            _cmbReceiver.SelectedIndexChanged += (s, e) => SwitchReceiver(_cmbReceiver.SelectedIndex);
-            _tips.SetToolTip(_cmbReceiver, "Kies naar welke WebSDR je luistert. Het programma onthoudt je keuze.");
-            oPanel.Controls.Add(_cmbReceiver);
             _chkMute = new CheckBox { Text = "Geluid dempen (mute)", Width = 284, ForeColor = Color.Gainsboro };
             _chkMute.CheckedChanged += (s, e) => { if (_webReady) _web.CoreWebView2.IsMuted = _chkMute.Checked; };
             oPanel.Controls.Add(_chkMute);
@@ -3186,18 +3124,6 @@ namespace SdrTwente
             _tips.SetToolTip(_numCropTop, "Meer (of minder) van de pagina boven de waterval tonen.");
             _tips.SetToolTip(_numCropBottom, "Meer (of minder) van de pagina onder de frequentieschaal tonen.");
             oPanel.Controls.Add(cropRow);
-            var wfRow = new FlowLayoutPanel { Width = 284, Height = 30, Margin = new Padding(0, 2, 0, 0) };
-            wfRow.Controls.Add(new Label { Text = "Hoogte waterval", AutoSize = true, ForeColor = Color.Gainsboro, Margin = new Padding(0, 6, 2, 0) });
-            _numWfHeight = new NumericUpDown { Minimum = 30, Maximum = 100, Increment = 5, Value = 75, Width = 52 };
-            wfRow.Controls.Add(_numWfHeight);
-            wfRow.Controls.Add(new Label { Text = "%", AutoSize = true, ForeColor = Color.Gray, Margin = new Padding(2, 6, 0, 0) });
-            _numWfHeight.ValueChanged += (s, e) =>
-            {
-                _userSizedSplit = false;   // het bovenste deel past zich weer aan de waterval aan
-                if (_cropTimer != null) { _cropTimer.Stop(); _cropTimer.Start(); }
-            };
-            _tips.SetToolTip(_numWfHeight, "Maakt de waterval lager, zodat het DX-cluster eronder hoger wordt.\nDe frequentieschaal met de gele afstemmarkering blijft zichtbaar. 100 = volledige waterval.");
-            oPanel.Controls.Add(wfRow);
             var btnInfo = MakeButton("Pagina-info kopi\u00EBren (bij problemen)", 284);
             btnInfo.Margin = new Padding(0, 4, 0, 0);
             btnInfo.Click += async (s, e) => await CopyPageInfoAsync();
@@ -3530,7 +3456,7 @@ namespace SdrTwente
                     _pageLoaded = e.IsSuccess && _receiverOn;
                     if (_receiverOn)
                         SetStatus(e.IsSuccess
-                            ? "Verbonden met " + Receivers.Current.Naam + "."
+                            ? "Verbonden met WebSDR Twente."
                             : "Kon de WebSDR niet bereiken (" + e.WebErrorStatus + "). Controleer je internetverbinding.");
                     if (_pageLoaded)
                     {
@@ -3599,29 +3525,7 @@ namespace SdrTwente
         private string CropCall()
         {
             return "window.__sdrCrop ? window.__sdrCrop(true," +
-                   ((int)_numCropTop.Value).ToString(Inv) + "," + ((int)_numCropBottom.Value).ToString(Inv) + "," +
-                   ((int)_numWfHeight.Value).ToString(Inv) + ") : 'noscript'";
-        }
-
-        // Andere WebSDR kiezen (tabblad Opties); staat de ontvanger aan, dan meteen overschakelen
-        private void SwitchReceiver(int index)
-        {
-            if (index < 0 || index >= Receivers.All.Length || index == Receivers.Index) return;
-            Receivers.Index = index;
-            _userSizedSplit = false;
-            if (!_webReady) return;
-            if (_receiverOn)
-            {
-                if (_recording) FinishRecording(true);
-                try { _web.ZoomFactor = 1.0; } catch (Exception) { }
-                SetStatus("Verbinden met " + BaseUrl + " ...");
-                NavigateTuned();
-            }
-            else
-            {
-                _web.CoreWebView2.NavigateToString(IdleHtml());
-                SetStatus("Ontvanger gekozen: " + Receivers.Current.Naam + ".");
-            }
+                   ((int)_numCropTop.Value).ToString(Inv) + "," + ((int)_numCropBottom.Value).ToString(Inv) + ") : 'noscript'";
         }
 
         private async Task CopyPageInfoAsync()
@@ -4153,7 +4057,7 @@ namespace SdrTwente
         {
             return "<html><body style='background:#141418;color:#888;font-family:Segoe UI;" +
                    "display:flex;align-items:center;justify-content:center;height:95vh'>" +
-                   "<div style='text-align:center'><h2>" + Receivers.Current.Naam + "</h2>" +
+                   "<div style='text-align:center'><h2>WebSDR Twente</h2>" +
                    "<p>Druk op <b>Ontvanger AAN</b> om te gaan luisteren.</p></div></body></html>";
         }
 
@@ -4192,9 +4096,6 @@ namespace SdrTwente
                         _numCropTop.Value = Math.Max(_numCropTop.Minimum, Math.Min(_numCropTop.Maximum, ct));
                         _numCropBottom.Value = Math.Max(_numCropBottom.Minimum, Math.Min(_numCropBottom.Maximum, cb));
                     }
-                    int wh;
-                    if (parts.Length >= 9 && int.TryParse(parts[8], out wh))
-                        _numWfHeight.Value = Math.Max(_numWfHeight.Minimum, Math.Min(_numWfHeight.Maximum, wh));
                 }
             }
             catch (Exception) { }
@@ -4207,7 +4108,7 @@ namespace SdrTwente
             {
                 Directory.CreateDirectory(Util.DataDir);
                 File.WriteAllText(SettingsFile,
-                    FreqString() + ";" + _currentMode + ";" + (_chkMute.Checked ? "1" : "0") + ";" + _cmbStep.SelectedIndex + ";" + (_chkCrop.Checked ? "1" : "0") + ";" + (_squelchOn ? "1" : "0") + ";" + (int)_numCropTop.Value + ";" + (int)_numCropBottom.Value + ";" + (int)_numWfHeight.Value);
+                    FreqString() + ";" + _currentMode + ";" + (_chkMute.Checked ? "1" : "0") + ";" + _cmbStep.SelectedIndex + ";" + (_chkCrop.Checked ? "1" : "0") + ";" + (_squelchOn ? "1" : "0") + ";" + (int)_numCropTop.Value + ";" + (int)_numCropBottom.Value);
             }
             catch (Exception) { }
         }

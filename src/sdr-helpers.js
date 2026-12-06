@@ -288,19 +288,15 @@
     if (!wf || wf.offsetHeight < 20) return null;
     var sx = window.pageXOffset, sy = window.pageYOffset, r = wf.getBoundingClientRect();
     var wfTop = r.top + sy, wfBottom = r.bottom + sy;
-    var box = { top: wfTop, bottom: wfBottom, left: r.left + sx, right: r.right + sx,
-                wf: wf, wfTop: wfTop, wfBottom: wfBottom, below: [] };
+    var box = { top: wfTop, bottom: wfBottom, left: r.left + sx, right: r.right + sx };
     for (i = 0; i < c.length; i++) {
       el = c[i];
       if (el === wf || el.offsetWidth < 150 || el.offsetHeight < 4) continue;
-      var q = el.getBoundingClientRect(), dy = el.__sdrDy || 0, t = q.top + sy + dy, b = q.bottom + sy + dy;
+      var q = el.getBoundingClientRect(), t = q.top + sy, b = q.bottom + sy;
       var overlapX = (q.right + sx) > box.left && (q.left + sx) < box.right;
       if (!overlapX) continue;
       // overlay-canvas over de waterval heen (bijv. afstemlijn), mag iets onder de waterval uitsteken
-      if (t >= wfTop - 4 && t < wfBottom && b > wfBottom + 1 && b <= wfBottom + 200) {
-        if (b > box.bottom) box.bottom = b;
-        box.below.push(el);
-      }
+      if (t >= wfTop - 4 && t < wfBottom && b > box.bottom && b <= wfBottom + 200) box.bottom = b;
     }
     // Strook(en) direct onder de waterval: frequentieschaal en de gele afstemmarkering.
     // Herhaal zolang er een smalle strook (canvas of plaatje) aansluit, maar niet verder
@@ -313,11 +309,10 @@
       for (i = 0; i < all.length; i++) {
         el = all[i];
         if (el === wf || el.offsetWidth < 150 || el.offsetHeight < 2 || el.offsetHeight > 60) continue;
-        var dy2 = el.__sdrDy || 0, q2 = el.getBoundingClientRect(), t2 = q2.top + sy + dy2, b2 = q2.bottom + sy + dy2;
+        var q2 = el.getBoundingClientRect(), t2 = q2.top + sy, b2 = q2.bottom + sy;
         if ((q2.right + sx) <= box.left || (q2.left + sx) >= box.right) continue;
         if (t2 >= box.bottom - 4 && t2 <= box.bottom + 20 && b2 > box.bottom && b2 <= wfBottom + 90) {
           box.bottom = b2; grew = true;
-          if (box.below.indexOf(el) < 0) box.below.push(el);
         }
       }
     }
@@ -325,80 +320,22 @@
     return box;
   }
 
-  var cropOn = false, cropTimer = null, extraTop = 0, extraBottom = 0, wfPct = 100;
-
-  // Waterval lager maken: het onderste (oudste) deel van de waterval wordt weggeknipt en
-  // de frequentieschaal met de gele afstemmarkering schuift omhoog in de vrijgekomen ruimte.
-  // De pagina-indeling zelf verandert niet (alleen clip-path en transform).
-  var cutEls = [];
-  function resetCut() {
-    for (var i = 0; i < cutEls.length; i++) {
-      var e = cutEls[i];
-      e.style.transform = e.__sdrOldTransform || '';
-      e.style.clipPath = e.__sdrOldClip || '';
-      e.style.zIndex = e.__sdrOldZ || '';
-      if (e.__sdrOldPos !== undefined) e.style.position = e.__sdrOldPos;
-      e.__sdrDy = 0;
-      e.__sdrCut = false;
-    }
-    cutEls = [];
-  }
-  function remember(e) {
-    if (e.__sdrCut) return;
-    e.__sdrCut = true;
-    e.__sdrOldTransform = e.style.transform;
-    e.__sdrOldClip = e.style.clipPath;
-    e.__sdrOldZ = e.style.zIndex;
-    cutEls.push(e);
-  }
-  function applyCut(m) {
-    var cut = Math.round((m.wfBottom - m.wfTop) * (100 - wfPct) / 100);
-    if (cut < 2) { if (cutEls.length) resetCut(); m.cut = 0; return; }
-    var newBottom = m.wfBottom - cut, sy = window.pageYOffset, sx = window.pageXOffset, i, el;
-    // alles wat in de waterval ligt onderaan afknippen
-    var c = document.getElementsByTagName('canvas');
-    for (i = 0; i < c.length; i++) {
-      el = c[i];
-      if (m.below.indexOf(el) >= 0) continue;
-      var q = el.getBoundingClientRect(), t = q.top + sy, b = q.bottom + sy;
-      if ((q.right + sx) <= m.left || (q.left + sx) >= m.right) continue;
-      if (t < m.wfTop - 4 || b > m.wfBottom + 2 || b <= newBottom) continue;
-      remember(el);
-      el.style.clipPath = 'inset(0px 0px ' + Math.ceil(b - newBottom) + 'px 0px)';
-    }
-    // schaal en gele markering omhoog schuiven
-    for (i = 0; i < m.below.length; i++) {
-      el = m.below[i];
-      remember(el);
-      if (getComputedStyle(el).position === 'static') {
-        if (el.__sdrOldPos === undefined) el.__sdrOldPos = el.style.position;
-        el.style.position = 'relative';
-      }
-      el.style.transform = 'translateY(-' + cut + 'px)';
-      el.style.zIndex = '20';
-      el.__sdrDy = cut;
-    }
-    m.cut = cut;
-  }
+  var cropOn = false, cropTimer = null, extraTop = 0, extraBottom = 0;
 
   function applyCrop() {
     if (!cropOn) return null;
     var m = measure();
     if (!m) return null;
-    applyCut(m);
     window.scrollTo(Math.max(0, m.left - 2), Math.max(0, m.top - 2 - extraTop));
     return m;
   }
 
-  // on: aan/uit; top/bottom: extra CSS-pixels boven/onder (handmatige bijstelling);
-  // pct: hoogte van de waterval in procent (100 = volledig)
-  window.__sdrCrop = function (on, top, bottom, pct) {
+  // on: aan/uit; top/bottom: extra CSS-pixels boven/onder (handmatige bijstelling)
+  window.__sdrCrop = function (on, top, bottom) {
     var st = document.getElementById('__sdrcrop');
     cropOn = !!on;
     extraTop = +top || 0;
     extraBottom = +bottom || 0;
-    wfPct = Math.max(20, Math.min(100, +pct || 100));
-    if (!on || wfPct >= 100) resetCut();
     if (!on) {
       if (st) st.parentNode.removeChild(st);
       if (cropTimer) { clearInterval(cropTimer); cropTimer = null; }
@@ -414,7 +351,7 @@
     var m = applyCrop();
     if (!cropTimer) cropTimer = setInterval(applyCrop, 1500);
     if (!m) return 'wait';
-    var h = Math.max(20, m.bottom - (m.cut || 0) - m.top + 6 + extraTop + extraBottom);
+    var h = Math.max(20, m.bottom - m.top + 6 + extraTop + extraBottom);
     return Math.round(h) + '|' + window.innerHeight + '|' +
            Math.round(m.right - m.left) + '|' + window.innerWidth;
   };
