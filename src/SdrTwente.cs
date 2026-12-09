@@ -29,7 +29,7 @@ namespace SdrTwente
     internal static class AppInfo
     {
         public const string Name = "SDR Twente Template Jan Staphorst";
-        public const string Version = "1.0.1.10";
+        public const string Version = "1.0.1.11";
         public static string Title { get { return Name + " " + Version; } }
     }
 
@@ -1526,6 +1526,8 @@ namespace SdrTwente
             "- Staat het uit, dan gaat het geluid ongewijzigd naar de luidspreker. De decoders (SSTV, FT8, CW, weerfax) krijgen altijd het onbewerkte geluid.",
             "",
             "# Opties",
+            "- Adres van de SDR-ontvanger: standaard WebSDR Twente (http://websdr.ewi.utwente.nl:8901/). Je kunt hier het adres van een andere WebSDR invullen en op Toepassen (of Enter) drukken. Met Standaard (Twente) ga je terug naar Twente. Het programma onthoudt het adres.",
+            "- Afstemmen, waterval bijsnijden, S-meter en squelch werken bij WebSDR-ontvangers met dezelfde software als Twente (PA3FWM, zie websdr.org). Bij een ander soort ontvanger zet je zo nodig Alleen waterval + afstemmarkering uit.",
             "- Geluid dempen (mute): het geluid gaat uit, opnemen blijft werken.",
             "- Toon rechterdeel: verbergt of toont waterval en DX-cluster (compact venster).",
             "- Alleen waterval + afstemmarkering: zet uit om de volledige WebSDR-pagina te zien.",
@@ -2325,7 +2327,13 @@ namespace SdrTwente
     // ======================================================================
     public class MainForm : Form
     {
-        private const string BaseUrl = "http://websdr.ewi.utwente.nl:8901/";
+        // Standaard: WebSDR Twente. In het tabblad Opties kan de gebruiker een ander adres invullen.
+        private const string DefaultUrl = "http://websdr.ewi.utwente.nl:8901/";
+        private string _sdrUrl = LoadSdrUrl();
+        private string BaseUrl { get { return _sdrUrl; } }
+        private bool IsDefaultSdr { get { return string.Equals(_sdrUrl, DefaultUrl, StringComparison.OrdinalIgnoreCase); } }
+        private string SdrName { get { return IsDefaultSdr ? "WebSDR Twente" : SdrHost(_sdrUrl); } }
+        private TextBox _tbSdrUrl;
         private const int MemoryCount = 16;
         private static readonly CultureInfo Inv = Util.Inv;
         private static readonly string[] Modes = Util.Modes;
@@ -3095,6 +3103,21 @@ namespace SdrTwente
 
             // -- tabblad Opties -------------------------------------------
             var oPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(6), AutoScroll = true };
+            oPanel.Controls.Add(new Label { Text = "Adres van de SDR-ontvanger:", AutoSize = true, ForeColor = Color.Gainsboro, Margin = new Padding(3, 2, 0, 2) });
+            _tbSdrUrl = new TextBox { Text = _sdrUrl, Width = 284 };
+            _tbSdrUrl.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; ApplySdrUrl(_tbSdrUrl.Text); } };
+            _tips.SetToolTip(_tbSdrUrl, "Standaard: " + DefaultUrl + " (WebSDR Twente).\nJe kunt ook een andere WebSDR invullen, bijvoorbeeld van websdr.org.\nDruk op Enter of Toepassen.");
+            oPanel.Controls.Add(_tbSdrUrl);
+            var urlRow = new FlowLayoutPanel { Width = 284, Height = 32, Margin = new Padding(0, 2, 0, 8) };
+            var btnUrlApply = MakeButton("Toepassen", 139);
+            btnUrlApply.Margin = new Padding(0, 0, 6, 0);
+            btnUrlApply.Click += (s, e) => ApplySdrUrl(_tbSdrUrl.Text);
+            urlRow.Controls.Add(btnUrlApply);
+            var btnUrlDefault = MakeButton("Standaard (Twente)", 139);
+            btnUrlDefault.Margin = new Padding(0);
+            btnUrlDefault.Click += (s, e) => ApplySdrUrl(DefaultUrl);
+            urlRow.Controls.Add(btnUrlDefault);
+            oPanel.Controls.Add(urlRow);
             _chkMute = new CheckBox { Text = "Geluid dempen (mute)", Width = 284, ForeColor = Color.Gainsboro };
             _chkMute.CheckedChanged += (s, e) => { if (_webReady) _web.CoreWebView2.IsMuted = _chkMute.Checked; };
             oPanel.Controls.Add(_chkMute);
@@ -3456,7 +3479,7 @@ namespace SdrTwente
                     _pageLoaded = e.IsSuccess && _receiverOn;
                     if (_receiverOn)
                         SetStatus(e.IsSuccess
-                            ? "Verbonden met WebSDR Twente."
+                            ? "Verbonden met " + SdrName + "."
                             : "Kon de WebSDR niet bereiken (" + e.WebErrorStatus + "). Controleer je internetverbinding.");
                     if (_pageLoaded)
                     {
@@ -3471,7 +3494,7 @@ namespace SdrTwente
                     }
                 };
                 _webReady = true;
-                _web.CoreWebView2.NavigateToString(IdleHtml());
+                _web.CoreWebView2.NavigateToString(IdleHtml(SdrName));
             }
             catch (WebView2RuntimeNotFoundException)
             {
@@ -3513,7 +3536,7 @@ namespace SdrTwente
                 _btnPower.BackColor = Color.FromArgb(40, 140, 70);
                 if (_recording) FinishRecording(true);
                 try { _web.ZoomFactor = 1.0; } catch (Exception) { }
-                _web.CoreWebView2.NavigateToString(IdleHtml());
+                _web.CoreWebView2.NavigateToString(IdleHtml(SdrName));
                 SetStatus("Ontvanger staat uit.");
             }
             UpdateDisplay();
@@ -4053,12 +4076,90 @@ namespace SdrTwente
             _lblStatus.Text = text;
         }
 
-        private static string IdleHtml()
+        private static string IdleHtml(string name)
         {
             return "<html><body style='background:#141418;color:#888;font-family:Segoe UI;" +
                    "display:flex;align-items:center;justify-content:center;height:95vh'>" +
-                   "<div style='text-align:center'><h2>WebSDR Twente</h2>" +
+                   "<div style='text-align:center'><h2>" + System.Net.WebUtility.HtmlEncode(name) + "</h2>" +
                    "<p>Druk op <b>Ontvanger AAN</b> om te gaan luisteren.</p></div></body></html>";
+        }
+
+        // ------------------------------------------------------------------
+        // Adres van de SDR-ontvanger (eigen bestand, zodat instellingen.txt niet verandert)
+        // ------------------------------------------------------------------
+        private static string SdrUrlFile { get { return Path.Combine(Util.DataDir, "ontvanger.txt"); } }
+
+        // Maakt van wat de gebruiker intypt een net adres, bv. "websdr.ewi.utwente.nl:8901"
+        // wordt "http://websdr.ewi.utwente.nl:8901/". Geeft null bij een ongeldig adres.
+        private static string NormalizeSdrUrl(string text)
+        {
+            string t = (text ?? "").Trim();
+            if (t.Length == 0) return null;
+            if (t.IndexOf("://", StringComparison.Ordinal) < 0) t = "http://" + t;
+            Uri u;
+            if (!Uri.TryCreate(t, UriKind.Absolute, out u)) return null;
+            if (u.Scheme != Uri.UriSchemeHttp && u.Scheme != Uri.UriSchemeHttps) return null;
+            if (string.IsNullOrEmpty(u.Host)) return null;
+            return u.GetLeftPart(UriPartial.Path);
+        }
+
+        private static string SdrHost(string url)
+        {
+            Uri u;
+            if (Uri.TryCreate(url, UriKind.Absolute, out u)) return u.IsDefaultPort ? u.Host : u.Host + ":" + u.Port;
+            return url;
+        }
+
+        private static string LoadSdrUrl()
+        {
+            try
+            {
+                if (File.Exists(SdrUrlFile))
+                {
+                    string line = File.ReadAllText(SdrUrlFile).Trim();
+                    if (line.StartsWith("url=", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string u = NormalizeSdrUrl(line.Substring(4));
+                        if (u != null) return u;
+                    }
+                }
+            }
+            catch (Exception) { }
+            return DefaultUrl;
+        }
+
+        private void ApplySdrUrl(string text)
+        {
+            string u = NormalizeSdrUrl(text);
+            if (u == null)
+            {
+                MessageBox.Show(this,
+                    "Dit is geen geldig adres.\n\nVoorbeeld: " + DefaultUrl,
+                    "Adres SDR-ontvanger", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                _tbSdrUrl.Text = _sdrUrl;
+                return;
+            }
+            _tbSdrUrl.Text = u;
+            if (string.Equals(u, _sdrUrl, StringComparison.OrdinalIgnoreCase)) return;
+            _sdrUrl = u;
+            try
+            {
+                Directory.CreateDirectory(Util.DataDir);
+                if (IsDefaultSdr) { if (File.Exists(SdrUrlFile)) File.Delete(SdrUrlFile); }
+                else File.WriteAllText(SdrUrlFile, "url=" + _sdrUrl);
+            }
+            catch (Exception) { }
+            if (!_webReady) return;
+            if (_receiverOn)
+            {
+                SetStatus("Verbinden met " + BaseUrl + " ...");
+                NavigateTuned();
+            }
+            else
+            {
+                _web.CoreWebView2.NavigateToString(IdleHtml(SdrName));
+                SetStatus("Ontvanger staat uit. Adres: " + BaseUrl);
+            }
         }
 
         private string SettingsFile { get { return Path.Combine(Util.DataDir, "instellingen.txt"); } }
