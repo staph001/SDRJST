@@ -3,6 +3,11 @@
 Zet bovenaan een blok `## <versie>` voor elke nieuwe versie. De tekst onder dat kopje komt
 automatisch op de downloadpagina en in de updatemelding van het programma.
 
+## 1.0.1.11
+- Nieuw: in het tabblad **Opties** kun je zelf het adres van een andere SDR-ontvanger invullen (bijvoorbeeld een andere WebSDR van websdr.org). Druk op Toepassen of Enter. Het programma onthoudt het adres.
+- Standaard blijft WebSDR Twente. Met de knop **Standaard (Twente)** ga je altijd terug naar Twente.
+- Afstemmen, waterval, S-meter en squelch werken bij ontvangers met dezelfde WebSDR-software als Twente. Bij Twente zelf verandert er niets.
+
 ## 1.0.1.10
 - Teruggedraaid: de keuze tussen WebSDR Twente en WebSDR Maasbree is weggehaald. Het programma werkt weer alleen met WebSDR Twente.
 - Teruggedraaid: de instelling "Hoogte waterval" is weggehaald. Daardoor is de grijze balk onder de waterval weer weg en staat de gele afstemmarkering weer helemaal in beeld.
