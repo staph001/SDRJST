@@ -5,6 +5,9 @@ automatisch op de downloadpagina en in de updatemelding van het programma.
 
 ## 1.0.1.13
 - De datum en tijd (UTC) onder de frequentiebalk zijn feller en vetgedrukt, zodat ze beter te lezen zijn.
+- Nieuw: de squelch is nu een **schuif**. Je stelt zelf in vanaf welke signaalsterkte je geluid hoort (Uit, S1 t/m S9, S9+10 t/m S9+40). Het vakje naast de schuif is groen als het geluid open is en grijs als het dicht is. De decoders krijgen altijd het onbewerkte geluid.
+- Nieuw: **40 geheugenplaatsen** (was 16) in een strook boven het DX-cluster, met de SAVE-knop ernaast. Je bestaande geheugenplaatsen blijven bewaard als M1 t/m M16.
+- Het tabblad Geheugen heet nu **Condities** en toont de HF-condities.
 
 ## 1.0.1.12
 - Nieuw: het adresvak in **Opties** is nu een rolmenu. Elk adres dat je invult wordt bewaard; met het pijltje kies je een eerder gebruikte ontvanger en het programma schakelt meteen over. WebSDR Twente staat altijd bovenaan.
