@@ -29,7 +29,7 @@ namespace SdrTwente
     internal static class AppInfo
     {
         public const string Name = "SDR Twente Template Jan Staphorst";
-        public const string Version = "1.0.1.11";
+        public const string Version = "1.0.1.12";
         public static string Title { get { return Name + " " + Version; } }
     }
 
@@ -1527,6 +1527,7 @@ namespace SdrTwente
             "",
             "# Opties",
             "- Adres van de SDR-ontvanger: standaard WebSDR Twente (http://websdr.ewi.utwente.nl:8901/). Je kunt hier het adres van een andere WebSDR invullen en op Toepassen (of Enter) drukken. Met Standaard (Twente) ga je terug naar Twente. Het programma onthoudt het adres.",
+            "- Eerder gebruikte adressen staan in het rolmenu (klik op het pijltje naast het adres). Kies er een en het programma schakelt meteen over. Met de knop X haal je het gekozen adres uit de lijst.",
             "- Afstemmen, waterval bijsnijden, S-meter en squelch werken bij WebSDR-ontvangers met dezelfde software als Twente (PA3FWM, zie websdr.org). Bij een ander soort ontvanger zet je zo nodig Alleen waterval + afstemmarkering uit.",
             "- Geluid dempen (mute): het geluid gaat uit, opnemen blijft werken.",
             "- Toon rechterdeel: verbergt of toont waterval en DX-cluster (compact venster).",
@@ -2333,7 +2334,7 @@ namespace SdrTwente
         private string BaseUrl { get { return _sdrUrl; } }
         private bool IsDefaultSdr { get { return string.Equals(_sdrUrl, DefaultUrl, StringComparison.OrdinalIgnoreCase); } }
         private string SdrName { get { return IsDefaultSdr ? "WebSDR Twente" : SdrHost(_sdrUrl); } }
-        private TextBox _tbSdrUrl;
+        private ComboBox _tbSdrUrl;
         private const int MemoryCount = 16;
         private static readonly CultureInfo Inv = Util.Inv;
         private static readonly string[] Modes = Util.Modes;
@@ -3104,10 +3105,24 @@ namespace SdrTwente
             // -- tabblad Opties -------------------------------------------
             var oPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(6), AutoScroll = true };
             oPanel.Controls.Add(new Label { Text = "Adres van de SDR-ontvanger:", AutoSize = true, ForeColor = Color.Gainsboro, Margin = new Padding(3, 2, 0, 2) });
-            _tbSdrUrl = new TextBox { Text = _sdrUrl, Width = 284 };
+            var urlBox = new FlowLayoutPanel { Width = 284, Height = 26, Margin = new Padding(0), WrapContents = false };
+            _tbSdrUrl = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Width = 252, Margin = new Padding(0, 1, 4, 0), MaxDropDownItems = 15 };
+            FillSdrUrlList(true);
             _tbSdrUrl.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; ApplySdrUrl(_tbSdrUrl.Text); } };
-            _tips.SetToolTip(_tbSdrUrl, "Standaard: " + DefaultUrl + " (WebSDR Twente).\nJe kunt ook een andere WebSDR invullen, bijvoorbeeld van websdr.org.\nDruk op Enter of Toepassen.");
-            oPanel.Controls.Add(_tbSdrUrl);
+            _tbSdrUrl.SelectionChangeCommitted += (s, e) =>
+            {
+                var item = _tbSdrUrl.SelectedItem as string;
+                if (item != null) BeginInvoke(new Action(() => ApplySdrUrl(item)));
+            };
+            _tips.SetToolTip(_tbSdrUrl, "Standaard: " + DefaultUrl + " (WebSDR Twente).\nJe kunt ook een andere WebSDR invullen, bijvoorbeeld van websdr.org.\nDruk op Enter of Toepassen. Eerder gebruikte adressen kies je met het pijltje.");
+            urlBox.Controls.Add(_tbSdrUrl);
+            var btnUrlDel = MakeButton("X", 28);
+            btnUrlDel.Margin = new Padding(0);
+            btnUrlDel.Height = 23;
+            btnUrlDel.Click += (s, e) => RemoveSdrUrl(_tbSdrUrl.Text);
+            _tips.SetToolTip(btnUrlDel, "Haal dit adres uit de lijst. WebSDR Twente blijft altijd in de lijst staan.");
+            urlBox.Controls.Add(btnUrlDel);
+            oPanel.Controls.Add(urlBox);
             var urlRow = new FlowLayoutPanel { Width = 284, Height = 32, Margin = new Padding(0, 2, 0, 8) };
             var btnUrlApply = MakeButton("Toepassen", 139);
             btnUrlApply.Margin = new Padding(0, 0, 6, 0);
@@ -4128,6 +4143,90 @@ namespace SdrTwente
             return DefaultUrl;
         }
 
+        // Lijst met eerder gebruikte adressen (rolmenu), in ontvangers.txt: een adres per regel,
+        // het laatst gebruikte bovenaan. WebSDR Twente staat altijd als eerste in het rolmenu.
+        private static string SdrUrlListFile { get { return Path.Combine(Util.DataDir, "ontvangers.txt"); } }
+        private const int MaxSdrUrls = 20;
+
+        private static List<string> LoadSdrUrlList()
+        {
+            var list = new List<string>();
+            try
+            {
+                if (File.Exists(SdrUrlListFile))
+                {
+                    foreach (string line in File.ReadAllLines(SdrUrlListFile))
+                    {
+                        string u = NormalizeSdrUrl(line);
+                        if (u == null || string.Equals(u, DefaultUrl, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (list.FindIndex(x => string.Equals(x, u, StringComparison.OrdinalIgnoreCase)) >= 0) continue;
+                        list.Add(u);
+                        if (list.Count >= MaxSdrUrls) break;
+                    }
+                }
+            }
+            catch (Exception) { }
+            return list;
+        }
+
+        private static void SaveSdrUrlList(List<string> list)
+        {
+            try
+            {
+                Directory.CreateDirectory(Util.DataDir);
+                if (list.Count == 0) { if (File.Exists(SdrUrlListFile)) File.Delete(SdrUrlListFile); }
+                else File.WriteAllLines(SdrUrlListFile, list.ToArray());
+            }
+            catch (Exception) { }
+        }
+
+        private void FillSdrUrlList(bool addCurrent = false)
+        {
+            if (_tbSdrUrl == null) return;
+            var list = LoadSdrUrlList();
+            // het huidige adres (uit ontvanger.txt) hoort ook in de lijst
+            if (addCurrent && !IsDefaultSdr && list.FindIndex(x => string.Equals(x, _sdrUrl, StringComparison.OrdinalIgnoreCase)) < 0)
+            {
+                list.Insert(0, _sdrUrl);
+                SaveSdrUrlList(list);
+            }
+            _tbSdrUrl.BeginUpdate();
+            _tbSdrUrl.Items.Clear();
+            _tbSdrUrl.Items.Add(DefaultUrl);
+            foreach (string u in list) _tbSdrUrl.Items.Add(u);
+            _tbSdrUrl.EndUpdate();
+            _tbSdrUrl.Text = _sdrUrl;
+        }
+
+        private void RememberSdrUrl(string u)
+        {
+            if (string.Equals(u, DefaultUrl, StringComparison.OrdinalIgnoreCase)) { FillSdrUrlList(); return; }
+            var list = LoadSdrUrlList();
+            list.RemoveAll(x => string.Equals(x, u, StringComparison.OrdinalIgnoreCase));
+            list.Insert(0, u);
+            if (list.Count > MaxSdrUrls) list.RemoveRange(MaxSdrUrls, list.Count - MaxSdrUrls);
+            SaveSdrUrlList(list);
+            FillSdrUrlList();
+        }
+
+        private void RemoveSdrUrl(string text)
+        {
+            string u = NormalizeSdrUrl(text);
+            if (u == null) { _tbSdrUrl.Text = _sdrUrl; return; }
+            if (string.Equals(u, DefaultUrl, StringComparison.OrdinalIgnoreCase))
+            {
+                SetStatus("WebSDR Twente blijft altijd in de lijst staan.");
+                return;
+            }
+            var list = LoadSdrUrlList();
+            list.RemoveAll(x => string.Equals(x, u, StringComparison.OrdinalIgnoreCase));
+            SaveSdrUrlList(list);
+            bool current = string.Equals(u, _sdrUrl, StringComparison.OrdinalIgnoreCase);
+            SetStatus(SdrHost(u) + " is uit de lijst gehaald.");
+            if (current) ApplySdrUrl(DefaultUrl); // het gebruikte adres weg: terug naar Twente
+            else FillSdrUrlList();
+        }
+
         private void ApplySdrUrl(string text)
         {
             string u = NormalizeSdrUrl(text);
@@ -4139,6 +4238,7 @@ namespace SdrTwente
                 _tbSdrUrl.Text = _sdrUrl;
                 return;
             }
+            RememberSdrUrl(u);
             _tbSdrUrl.Text = u;
             if (string.Equals(u, _sdrUrl, StringComparison.OrdinalIgnoreCase)) return;
             _sdrUrl = u;

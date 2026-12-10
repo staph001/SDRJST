@@ -368,6 +368,7 @@
                ' w=' + Math.round(q.width) + ' h=' + Math.round(q.height) +
                ' pos=' + getComputedStyle(c[i]).position);
     }
+    if (window.__sdrSmeterInfo) out.push(window.__sdrSmeterInfo());
     return out.join('\n');
   };
 
@@ -416,31 +417,92 @@
   // ------------------------------------------------------------------
   var smEl = null;
   var DBM = /(-?\d+(?:[.,]\d+)?)\s*dBm/;
-  function findSmeter() {
-    var ids = ['numericalsmeter', 'smeternum', 'smeter'], i, el;
-    for (i = 0; i < ids.length; i++) {
-      el = document.getElementById(ids[i]);
-      if (el && el.tagName !== 'CANVAS') return { el: el, own: true };
+  var NUM = /-?\d+(?:[.,]\d+)?/;
+
+  // alle documenten waar we bij kunnen: de pagina zelf en frames van dezelfde site
+  function docs() {
+    var out = [document], f = window.frames, i;
+    for (i = 0; f && i < f.length; i++) {
+      try { if (f[i].document && f[i].document.body) out.push(f[i].document); } catch (e) { }
     }
+    return out;
+  }
+
+  function findSmeterIn(d) {
+    var ids = ['numericalsmeter', 'smeternum', 'smetertext', 'smeter'], i, el;
+    for (i = 0; i < ids.length; i++) {
+      el = d.getElementById(ids[i]);
+      // alleen een eigen S-meter-element met een getal erin; een vak met alleen een
+      // plaatje (canvas) slaan we over, anders blijft de meter op 'geen meting' staan
+      if (el && el.tagName !== 'CANVAS' && NUM.test(el.textContent || '')) return { el: el, own: true, doc: d };
+    }
+    if (!d.body) return null;
     // zoek de tekst "dBm" en neem het kleinste element dat er een getal voor heeft
-    var w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false), n;
+    var w = d.createTreeWalker(d.body, NodeFilter.SHOW_TEXT, null, false), n, first = null;
     while ((n = w.nextNode())) {
       if (n.nodeValue.indexOf('dBm') < 0) continue;
       el = n.parentNode;
       for (i = 0; el && i < 3; i++, el = el.parentNode) {
-        if (DBM.test(el.textContent || '') || /\?\s*dBm/.test(el.textContent || '')) return { el: el, own: false };
+        var t = (el.textContent || '').replace(/\u2212/g, '-');
+        if (DBM.test(t)) return { el: el, own: false, doc: d };
+        if (!first && /\?\s*dBm/.test(t)) first = { el: el, own: false, doc: d };
       }
     }
-    return null;
+    return first;
   }
+
+  function findSmeter() {
+    var ds = docs(), i, r, wait = null;
+    for (i = 0; i < ds.length; i++) {
+      r = findSmeterIn(ds[i]);
+      if (r && !r.own && !DBM.test((r.el.textContent || '').replace(/\u2212/g, '-'))) { if (!wait) wait = r; continue; }
+      if (r) return r;
+    }
+    return wait;
+  }
+
+  function readSmeter() {
+    if (!smEl) return null;
+    var t = (smEl.el.textContent || '').replace(/\u2212/g, '-');
+    var m = smEl.own ? t.match(NUM) : t.match(DBM);
+    return m ? m[smEl.own ? 0 : 1].replace(',', '.') : null;
+  }
+
   window.__sdrSmeter = function () {
     try {
-      if (!smEl || !document.contains(smEl.el)) smEl = findSmeter();
+      if (!smEl || !smEl.doc.contains(smEl.el)) smEl = findSmeter();
       if (!smEl) return 'none';
-      var t = (smEl.el.textContent || '').replace(/\u2212/g, '-');
-      var m = smEl.own ? t.match(/-?\d+(?:[.,]\d+)?/) : t.match(DBM);
-      if (!m) return 'wait';
-      return m[smEl.own ? 0 : 1].replace(',', '.');
-    } catch (e) { return 'err:' + e; }
+      var v = readSmeter();
+      if (v === null) {
+        // misschien een verkeerd element gekozen: volgende keer opnieuw zoeken
+        smEl = null;
+        return 'wait';
+      }
+      return v;
+    } catch (e) { smEl = null; return 'err:' + e; }
+  };
+
+  // voor "Pagina-info kopieren": wat ziet de S-meter?
+  window.__sdrSmeterInfo = function () {
+    var out = [], ds = docs(), i, j;
+    try {
+      out.push('smeter: ' + window.__sdrSmeter() + (smEl ? ' (element ' + smEl.el.tagName + ' id=' + (smEl.el.id || '-') + (smEl.own ? ', eigen id' : ', dBm-tekst') + ')' : ''));
+      out.push('frames: ' + (ds.length - 1));
+      for (i = 0; i < ds.length; i++) {
+        var ids = ['numericalsmeter', 'smeternum', 'smetertext', 'smeter'];
+        for (j = 0; j < ids.length; j++) {
+          var el = ds[i].getElementById(ids[j]);
+          if (el) out.push('doc' + i + ' #' + ids[j] + ' <' + el.tagName + '> "' + (el.textContent || '').substring(0, 60) + '"');
+        }
+        if (!ds[i].body) continue;
+        var w = ds[i].createTreeWalker(ds[i].body, NodeFilter.SHOW_TEXT, null, false), n, k = 0;
+        while ((n = w.nextNode()) && k < 5) {
+          if (!/dB|S-?meter|signal/i.test(n.nodeValue)) continue;
+          k++;
+          out.push('doc' + i + ' tekst: "' + n.nodeValue.replace(/\s+/g, ' ').substring(0, 60) + '" in <' + n.parentNode.tagName + ' id=' + (n.parentNode.id || '-') + '>');
+        }
+      }
+    } catch (e) { out.push('smeter-info fout: ' + e); }
+    return out.join('\n');
   };
 })();
