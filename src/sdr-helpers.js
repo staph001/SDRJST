@@ -118,7 +118,56 @@
   var AUDIO = { n1: false, f1: 1000, q1: 10, n2: false, f2: 2000, q2: 10, auto: false };
   var autoHz = 0;
 
-  function anyOn() { return !!(AUDIO.n1 || AUDIO.n2 || (AUDIO.auto && autoHz)); }
+  function anyOn() { return !!(AUDIO.n1 || AUDIO.n2 || (AUDIO.auto && autoHz) || SQ.thr !== null); }
+
+  // ------------------------------------------------------------------
+  // Eigen squelch met instelbare drempel (schuif in het programma)
+  //   het geluid naar de luidspreker gaat dicht als de S-meter onder de drempel (dBm) blijft.
+  //   De decoders krijgen altijd het onbewerkte geluid (aftap voor de poort).
+  // ------------------------------------------------------------------
+  var SQ = { thr: null, open: true, last: 0, miss: 0, told: '' };
+  var SQ_HYST = 3, SQ_HANG = 700;   // dB onder de drempel om dicht te gaan; ms nahouden
+
+  function sqGain(t) {
+    var g = SQ.thr === null || SQ.open ? 1 : 0, now = t.ctx.currentTime;
+    try { t.sq.gain.setTargetAtTime(g, now, g ? 0.005 : 0.04); } catch (e) { t.sq.gain.value = g; }
+  }
+
+  function sqTell(v) { if (SQ.told !== v) { SQ.told = v; post('sq:' + v); } }
+
+  function sqSet(open) {
+    if (open === SQ.open) return;
+    SQ.open = open;
+    taps.forEach(sqGain);
+    sqTell(open ? '1' : '0');
+  }
+
+  function sqTick() {
+    if (SQ.thr === null) return;
+    var r = window.__sdrSmeter ? window.__sdrSmeter() : 'none', v = parseFloat(r);
+    if (isNaN(v)) {
+      // geen meting: geluid open laten; na ~6 s zonder S-meter het programma waarschuwen
+      sqSet(true);
+      if (++SQ.miss === 60) sqTell('none');
+      return;
+    }
+    SQ.miss = 0;
+    var now = Date.now();
+    if (v >= SQ.thr) { SQ.last = now; sqSet(true); }
+    else if (SQ.open && v < SQ.thr - SQ_HYST && now - SQ.last > SQ_HANG) sqSet(false);
+  }
+  setInterval(sqTick, 100);
+
+  window.__sdrSquelchLevel = function (dbm) {
+    try {
+      SQ.thr = (dbm === null || dbm === undefined || isNaN(dbm)) ? null : +dbm;
+      SQ.miss = 0; SQ.told = ''; SQ.last = Date.now();
+      SQ.open = true;
+      taps.forEach(function (t) { sqGain(t); route(t); });
+      if (SQ.thr !== null) { sqTell('1'); sqTick(); }
+      return taps.length ? 'ok' : 'notap';
+    } catch (e) { return 'err:' + e; }
+  };
 
   function applyAudio(t) {
     var A = AUDIO, now = t.ctx.currentTime, ny = t.ctx.sampleRate / 2 - 50;
@@ -171,11 +220,12 @@
   function tap(ctx) {
     for (var i = 0; i < taps.length; i++) if (taps[i].ctx === ctx) return taps[i];
     var t = { ctx: ctx, input: mark(ctx.createGain()), out: mark(ctx.createGain()) };
-    // keten: notch 1 -> notch 2 -> automatische notch
+    // keten: notch 1 -> notch 2 -> automatische notch -> squelch-poort
     t.n1 = mark(ctx.createBiquadFilter()); t.n1.type = 'allpass';
     t.n2 = mark(ctx.createBiquadFilter()); t.n2.type = 'allpass';
     t.na = mark(ctx.createBiquadFilter()); t.na.type = 'allpass';
-    var chain = [t.input, t.n1, t.n2, t.na, t.out];
+    t.sq = mark(ctx.createGain());
+    var chain = [t.input, t.n1, t.n2, t.na, t.sq, t.out];
     for (i = 0; i + 1 < chain.length; i++) oc.call(chain[i], chain[i + 1]);
     t.analyser = mark(ctx.createAnalyser()); t.analyser.fftSize = 8192; t.analyser.smoothingTimeConstant = 0.6;
     oc.call(t.input, t.analyser);
@@ -192,6 +242,7 @@
     t.recProc.onaudioprocess = onRec;
     taps.push(t);
     applyAudio(t);
+    sqGain(t);
     route(t);
     return t;
   }

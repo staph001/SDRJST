@@ -1285,7 +1285,7 @@ namespace SdrTwente
     }
 
     // ======================================================================
-    // HF-condities (HamQSL.com, N0NBH) - compacte weergave onder de geheugentoetsen
+    // HF-condities (HamQSL.com, N0NBH) - compacte weergave in het tabblad Condities
     // ======================================================================
     public class HfConditionsView : Control
     {
@@ -1441,7 +1441,11 @@ namespace SdrTwente
             "- Modulatie: kies AM, AM-sync, LSB, USB, CW of FM.",
             "",
             "# Squelch",
-            "- De knop \"Squelch\" zet de ruisonderdrukking van de WebSDR aan of uit. Is er geen signaal, dan blijft het stil.",
+            "- Met de schuif \"Squelch\" stel je in vanaf welke signaalsterkte je geluid hoort: helemaal links is uit, daarna S1 t/m S9 en S9+10 t/m S9+40.",
+            "- Blijft het signaal op de S-meter onder de gekozen stand, dan wordt het stil. Het vakje naast de schuif is groen als het geluid open is en grijs als het dicht is.",
+            "- Tip: zet de schuif net boven de naald bij alleen ruis. Dan gaat het geluid open zodra er een station doorkomt.",
+            "- De decoders (SSTV, FT8, CW, RTTY, weerfax) krijgen altijd het onbewerkte geluid. Een opname neemt op wat je hoort.",
+            "- Kan het programma bij een andere ontvanger geen S-meter lezen, dan wordt de squelch van de WebSDR zelf gebruikt (alleen aan/uit). Het vakje is dan blauw.",
             "",
             "# Opnemen (MP3)",
             "- Druk op \"Opnemen (MP3)\" om het geluid op te nemen; de knop telt de tijd mee.",
@@ -1455,12 +1459,13 @@ namespace SdrTwente
             "- Staat er 'geen meting', dan geeft de WebSDR-pagina (nog) geen signaalsterkte door; wacht even of zet de ontvanger uit en aan.",
             "",
             "# Geheugenplaatsen",
-            "- Druk op SAVE (of Ctrl+S) en klik daarna op een plaats M1 t/m M16. Frequentie en mode worden opgeslagen; je kunt een naam geven.",
+            "- De 40 geheugentoetsen staan rechts, boven het DX-cluster.",
+            "- Druk op SAVE (of Ctrl+S) en klik daarna op een plaats M1 t/m M40. Frequentie en mode worden opgeslagen; je kunt een naam geven.",
             "- Klik op een gevulde plaats om erop af te stemmen.",
             "- Rechtsklik op een plaats om de naam te wijzigen of de plaats te wissen. Esc annuleert SAVE.",
             "",
             "# HF-condities",
-            "- Onder de geheugentoetsen staan de HF-condities van HamQSL.com voor dag en nacht: Goed (groen), Redelijk (oranje), Slecht (rood).",
+            "- In het tabblad Condities staan de HF-condities van HamQSL.com voor dag en nacht: Goed (groen), Redelijk (oranje), Slecht (rood).",
             "- Ze worden elk half uur ververst. Rechtsklik voor Vernieuwen of om HamQSL.com te openen.",
             "",
             "# DX-cluster",
@@ -2335,7 +2340,7 @@ namespace SdrTwente
         private bool IsDefaultSdr { get { return string.Equals(_sdrUrl, DefaultUrl, StringComparison.OrdinalIgnoreCase); } }
         private string SdrName { get { return IsDefaultSdr ? "WebSDR Twente" : SdrHost(_sdrUrl); } }
         private ComboBox _tbSdrUrl;
-        private const int MemoryCount = 16;
+        private const int MemoryCount = 40;
         private static readonly CultureInfo Inv = Util.Inv;
         private static readonly string[] Modes = Util.Modes;
 
@@ -2384,9 +2389,14 @@ namespace SdrTwente
         private CheckBox _chkCrop;
         private NumericUpDown _numCropTop;
         private NumericUpDown _numCropBottom;
-        private Button _btnSquelch;
+        private TrackBar _trkSquelch;
+        private Label _lblSquelch;
         private Button _btnRec;
-        private bool _squelchOn;
+        private int _squelchLevel;          // 0 = uit, 1..9 = S1..S9, 10..13 = S9+10..S9+40
+        private bool _squelchOpen = true;   // geluid komt door (melding van de pagina)
+        private bool _siteSquelch;          // geen S-meter: de aan/uit-squelch van de WebSDR wordt gebruikt
+        private Panel _memStrip;
+        private bool _sqLoading;
         private Timer _cropTimer;
         private bool _recording;
         private FileStream _recStream;
@@ -2464,7 +2474,7 @@ namespace SdrTwente
 
             BuildUi();
             LoadSettings();
-            UpdateSquelchButton();
+            UpdateSquelchLabel();
             LoadMemories();
             LoadAudioSettings();
             Logbook.Load();
@@ -2529,7 +2539,8 @@ namespace SdrTwente
                 try { _split.SplitterDistance = 320; } catch (Exception) { }
                 // waterval: iets meer dan een kwart van de hoogte; daaronder propagatie en DX-cluster
                 try { _rightSplit.SplitterDistance = (int)(_rightSplit.Height * 0.28); } catch (Exception) { }
-                try { _rightSplit.Panel2MinSize = 120; _rightSplit.Panel1MinSize = 120; } catch (Exception) { }
+                try { _rightSplit.Panel1MinSize = 120; } catch (Exception) { }
+                LayoutMemoryStrip();
                 await InitWebViewAsync();
             };
             FormClosing += (s, e) =>
@@ -2770,7 +2781,7 @@ namespace SdrTwente
 
             // -- onderste deel: tabbladen ---------------------------------
             var tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(5, 4) };
-            var tabMem = new TabPage("Geheugen") { BackColor = BgDark, ForeColor = Color.Gainsboro };
+            var tabMem = new TabPage("Condities") { BackColor = BgDark, ForeColor = Color.Gainsboro };
             var tabFreq = new TabPage("Frequentie") { BackColor = BgDark, ForeColor = Color.Gainsboro };
             var tabOpt = new TabPage("Opties") { BackColor = BgDark, ForeColor = Color.Gainsboro };
             tabs.TabPages.Add(tabMem);
@@ -2929,20 +2940,50 @@ namespace SdrTwente
             logRow.Controls.Add(btnBook);
             top.Controls.Add(logRow);
 
-            var audioRow = new FlowLayoutPanel { Width = 290, Height = 38, Margin = new Padding(0, 2, 0, 2) };
-            _btnSquelch = new Button
+            // squelch-schuif: Uit, S1..S9, S9+10..S9+40
+            var sqRow = new FlowLayoutPanel { Width = 290, Height = 32, Margin = new Padding(0, 2, 0, 0), WrapContents = false };
+            sqRow.Controls.Add(new Label
             {
-                Width = 108, Height = 34,
-                FlatStyle = FlatStyle.Flat, ForeColor = Color.White,
-                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
-                Margin = new Padding(0, 0, 4, 0),
+                Text = "Squelch", Width = 58, Height = 28,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                ForeColor = Color.Gainsboro, Margin = Padding.Empty,
+            });
+            _trkSquelch = new TrackBar
+            {
+                Minimum = 0, Maximum = 13, TickFrequency = 1, SmallChange = 1, LargeChange = 1,
+                AutoSize = false, Width = 160, Height = 30,
+                BackColor = BgDark, Margin = Padding.Empty,
             };
-            _btnSquelch.FlatAppearance.BorderSize = 0;
-            _btnSquelch.Click += async (s, e) => await SetSquelchAsync(!_squelchOn, false);
-            _tips.SetToolTip(_btnSquelch, "Squelch: onderdrukt de ruis als er geen signaal is.");
+            _lblSquelch = new Label
+            {
+                Width = 70, Height = 28,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Font = new Font("Consolas", 10f, FontStyle.Bold),
+                BackColor = Color.Black, Margin = new Padding(2, 1, 0, 0),
+            };
+            var sqDelay = new Timer { Interval = 250 };
+            sqDelay.Tick += async (s, e) => { sqDelay.Stop(); await ApplySquelchAsync(false); };
+            _trkSquelch.ValueChanged += (s, e) =>
+            {
+                _squelchLevel = _trkSquelch.Value;
+                _squelchOpen = true;
+                UpdateSquelchLabel();
+                if (_sqLoading) return;
+                sqDelay.Stop(); sqDelay.Start();
+            };
+            string sqTip = "Squelch: het geluid gaat pas open als het signaal op de S-meter boven deze stand komt.\n" +
+                           "Helemaal links = uit. Groen = geluid open, grijs = dicht (alleen ruis).";
+            _tips.SetToolTip(_trkSquelch, sqTip);
+            _tips.SetToolTip(_lblSquelch, sqTip);
+            sqRow.Controls.Add(_trkSquelch);
+            sqRow.Controls.Add(_lblSquelch);
+            top.Controls.Add(sqRow);
+
+            var audioRow = new FlowLayoutPanel { Width = 290, Height = 38, Margin = new Padding(0, 2, 0, 2) };
             _btnRec = new Button
             {
-                Width = 176, Height = 34,
+                Width = 290, Height = 34,
                 FlatStyle = FlatStyle.Flat, ForeColor = Color.White,
                 Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
                 Margin = Padding.Empty,
@@ -2950,7 +2991,6 @@ namespace SdrTwente
             _btnRec.FlatAppearance.BorderSize = 0;
             _btnRec.Click += async (s, e) => await ToggleRecordAsync();
             _tips.SetToolTip(_btnRec, "Neemt het geluid van de ontvanger op als MP3-bestand.");
-            audioRow.Controls.Add(_btnSquelch);
             audioRow.Controls.Add(_btnRec);
             top.Controls.Add(audioRow);
 
@@ -3017,49 +3057,12 @@ namespace SdrTwente
             _tips.SetToolTip(btnRtty, "Radioteletype (RTTY) omzetten naar tekst: amateurs en weerberichten van DWD");
             digiRow3.Controls.Add(btnRtty);
             top.Controls.Add(digiRow3);
-            UpdateSquelchButton();
+            UpdateSquelchLabel();
             UpdateRecButton();
 
-            // -- tabblad Geheugen -----------------------------------------
+            // -- tabblad Condities (HF-condities) --------------------------
+            // de geheugentoetsen staan nu rechts, boven het DX-cluster (BuildMemoryStrip)
             var memPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(6), AutoScroll = true };
-            _btnSave = new Button
-            {
-                Text = "SAVE  (opslaan in geheugen)",
-                Width = 284, Height = 34,
-                FlatStyle = FlatStyle.Flat,
-                BackColor = Accent,
-                ForeColor = Color.White,
-                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
-                Margin = new Padding(0, 0, 0, 6),
-            };
-            _btnSave.FlatAppearance.BorderSize = 0;
-            _btnSave.Click += (s, e) => SetStoreMode(!_storeMode);
-            _tips.SetToolTip(_btnSave, "Druk op SAVE en klik daarna op een geheugenplaats (sneltoets Ctrl+S).");
-            memPanel.Controls.Add(_btnSave);
-
-            _memButtons = new Button[MemoryCount];
-            for (int i = 0; i < MemoryCount; i++)
-            {
-                int idx = i;
-                var b = new Button
-                {
-                    Width = 68, Height = 44,
-                    FlatStyle = FlatStyle.Flat,
-                    BackColor = BtnDark,
-                    ForeColor = Color.White,
-                    Font = new Font("Segoe UI", 8f),
-                    Margin = new Padding(0, 0, 4, 4),
-                };
-                b.FlatAppearance.BorderColor = Color.FromArgb(80, 86, 100);
-                b.Click += (s, e) => OnMemoryClick(idx);
-                var menu = new ContextMenuStrip();
-                menu.Items.Add("Huidige frequentie hier opslaan", null, (s, e) => StoreMemory(idx));
-                menu.Items.Add("Naam wijzigen...", null, (s, e) => RenameMemory(idx));
-                menu.Items.Add("Wissen", null, (s, e) => ClearMemory(idx));
-                b.ContextMenuStrip = menu;
-                _memButtons[i] = b;
-                memPanel.Controls.Add(b);
-            }
             _hf = new HfConditionsView { BackColor = BgDark, Margin = new Padding(0, 6, 0, 0) };
             _tips.SetToolTip(_hf, "HF-condities van HamQSL.com. Rechtsklik: vernieuwen of website openen.");
             memPanel.Controls.Add(_hf);
@@ -3247,6 +3250,91 @@ namespace SdrTwente
 
             _dx = new DxClusterView(this) { Dock = DockStyle.Fill };
             _rightSplit.Panel2.Controls.Add(_dx);
+            BuildMemoryStrip();
+            _rightSplit.Panel2.Controls.Add(_memStrip);
+            _dx.BringToFront();   // DX-cluster vult de ruimte onder de geheugentoetsen
+        }
+
+        // 40 geheugentoetsen in een strook boven het DX-cluster, met SAVE links ernaast.
+        // Breed venster: 2 rijen van 20; smaller venster: 4 rijen van 10.
+        private const int MemBtnH = 38, MemGap = 3, MemPad = 4, MemSaveW = 78;
+
+        private void BuildMemoryStrip()
+        {
+            _memStrip = new Panel { Dock = DockStyle.Top, Height = 2 * MemBtnH + MemGap + 2 * MemPad, BackColor = BgDark };
+
+            _btnSave = new Button
+            {
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Accent,
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+            };
+            _btnSave.FlatAppearance.BorderSize = 0;
+            _btnSave.Click += (s, e) => SetStoreMode(!_storeMode);
+            _tips.SetToolTip(_btnSave, "Druk op SAVE en klik daarna op een geheugenplaats (sneltoets Ctrl+S).\nRechtsklik op een geheugenplaats: opslaan, naam wijzigen of wissen.");
+            _memStrip.Controls.Add(_btnSave);
+
+            _memButtons = new Button[MemoryCount];
+            for (int i = 0; i < MemoryCount; i++)
+            {
+                int idx = i;
+                var b = new Button
+                {
+                    FlatStyle = FlatStyle.Flat,
+                    BackColor = BtnDark,
+                    ForeColor = Color.White,
+                    Font = new Font("Segoe UI", 8f),
+                    Margin = Padding.Empty,
+                };
+                b.FlatAppearance.BorderColor = Color.FromArgb(80, 86, 100);
+                b.Click += (s, e) => OnMemoryClick(idx);
+                var menu = new ContextMenuStrip();
+                menu.Items.Add("Huidige frequentie hier opslaan", null, (s, e) => StoreMemory(idx));
+                menu.Items.Add("Naam wijzigen...", null, (s, e) => RenameMemory(idx));
+                menu.Items.Add("Wissen", null, (s, e) => ClearMemory(idx));
+                b.ContextMenuStrip = menu;
+                _memButtons[i] = b;
+                _memStrip.Controls.Add(b);
+            }
+            SetStoreMode(false);
+            _memStrip.Resize += (s, e) => LayoutMemoryStrip();
+            LayoutMemoryStrip();
+        }
+
+        private bool _memLayoutBusy;
+
+        private void LayoutMemoryStrip()
+        {
+            if (_memStrip == null || _memLayoutBusy) return;
+            _memLayoutBusy = true;
+            try
+            {
+                int avail = _memStrip.ClientSize.Width - 2 * MemPad - MemSaveW - MemGap;
+                int cols = (avail - 19 * MemGap) / 20 >= 62 ? 20 : 10;
+                int rows = (MemoryCount + cols - 1) / cols;
+                int bw = Math.Max(30, (avail - (cols - 1) * MemGap) / cols);
+                int h = rows * MemBtnH + (rows - 1) * MemGap + 2 * MemPad;
+                if (_memStrip.Height != h) _memStrip.Height = h;
+
+                _btnSave.SetBounds(MemPad, MemPad, MemSaveW, h - 2 * MemPad);
+                int x0 = MemPad + MemSaveW + MemGap;
+                for (int i = 0; i < _memButtons.Length; i++)
+                {
+                    int r = i / cols, c = i % cols;
+                    _memButtons[i].SetBounds(x0 + c * (bw + MemGap), MemPad + r * (MemBtnH + MemGap), bw, MemBtnH);
+                }
+                // onder de geheugentoetsen moet nog een stuk DX-cluster zichtbaar blijven
+                if (_rightSplit != null)
+                {
+                    int min = h + 130;
+                    if (_rightSplit.Panel2MinSize != min && _rightSplit.Height > min + _rightSplit.Panel1MinSize + _rightSplit.SplitterWidth)
+                    {
+                        try { _rightSplit.Panel2MinSize = min; } catch (Exception) { }
+                    }
+                }
+            }
+            finally { _memLayoutBusy = false; }
         }
 
         private static Label MakeHeader(string text)
@@ -3332,7 +3420,7 @@ namespace SdrTwente
         {
             _storeMode = on;
             _btnSave.BackColor = on ? Orange : Accent;
-            _btnSave.Text = on ? "Kies een geheugenplaats... (Esc)" : "SAVE  (opslaan in geheugen)";
+            _btnSave.Text = on ? "Kies een\nplaats...\n(Esc)" : "SAVE\n(Ctrl+S)";
             foreach (var b in _memButtons)
                 b.FlatAppearance.BorderColor = on ? Orange : Color.FromArgb(80, 86, 100);
             if (on) SetStatus("Klik op een geheugenplaats om " + Util.Khz(_numFreq.Value) + " kHz " + Util.ModeLabel(_currentMode) + " op te slaan.");
@@ -3501,7 +3589,8 @@ namespace SdrTwente
                         // de waterval wordt pas na het laden opgebouwd: een paar keer bijsnijden
                         await Task.Delay(1500);
                         await ApplyCropAsync();
-                        if (_squelchOn) await SetSquelchAsync(true, true);
+                        _siteSquelch = false;
+                        await ApplySquelchAsync(true);
                         await ApplyAudioAsync();
                         await EnableSstvFeedAsync();
                         await Task.Delay(3000);
@@ -3714,30 +3803,76 @@ namespace SdrTwente
         // ------------------------------------------------------------------
         // Squelch
         // ------------------------------------------------------------------
-        private void UpdateSquelchButton()
+        // stand van de schuif -> tekst ("Uit", "S5", "S9+20") en drempel in dBm (S9 = -73 dBm, 6 dB per S-punt)
+        private static string SquelchText(int level)
         {
-            _btnSquelch.Text = _squelchOn ? "Squelch AAN" : "Squelch UIT";
-            _btnSquelch.BackColor = _squelchOn ? Color.FromArgb(30, 110, 200) : Color.FromArgb(55, 60, 72);
+            if (level <= 0) return "Uit";
+            if (level <= 9) return "S" + level;
+            return "S9+" + ((level - 9) * 10);
         }
 
-        private async Task SetSquelchAsync(bool on, bool quiet)
+        private static int SquelchDbm(int level)
         {
-            _squelchOn = on;
-            UpdateSquelchButton();
-            if (!_receiverOn || !_pageLoaded)
+            if (level <= 9) return -73 - 6 * (9 - level);
+            return -73 + (level - 9) * 10;
+        }
+
+        private void UpdateSquelchLabel()
+        {
+            if (_lblSquelch == null) return;
+            _lblSquelch.Text = SquelchText(_squelchLevel);
+            if (_squelchLevel <= 0) _lblSquelch.ForeColor = Color.FromArgb(150, 150, 150);
+            else if (_siteSquelch) _lblSquelch.ForeColor = Color.FromArgb(120, 180, 255);
+            else _lblSquelch.ForeColor = _squelchOpen ? Color.FromArgb(80, 255, 120) : Color.FromArgb(110, 110, 110);
+        }
+
+        // melding van de pagina: "sq:1" open, "sq:0" dicht, "sq:none" geen S-meter te lezen
+        private async void OnSquelchMessage(string v)
+        {
+            if (v == "none")
             {
-                if (!quiet) SetStatus(on ? "Squelch staat aan; wordt toegepast zodra de ontvanger aan staat." : "Squelch uit.");
+                if (_squelchLevel <= 0 || _siteSquelch) return;
+                // geen S-meter: dan de squelch van de WebSDR zelf aanzetten (alleen aan/uit)
+                string r = await RunJsAsync("window.__sdrSquelch ? window.__sdrSquelch(true) : 'noscript'");
+                _siteSquelch = r != null && (r.StartsWith("ok") || r == "fn");
+                _squelchOpen = true;
+                UpdateSquelchLabel();
+                SetStatus(_siteSquelch
+                    ? "Deze ontvanger heeft geen S-meter die het programma kan lezen. De squelch van de WebSDR zelf staat nu aan (alleen aan/uit)."
+                    : "Squelch werkt niet bij deze ontvanger: geen S-meter en geen squelch-schakelaar gevonden.");
                 return;
             }
-            string r = await RunJsAsync("window.__sdrSquelch ? window.__sdrSquelch(" + (on ? "true" : "false") + ") : 'noscript'");
-            if (r != null && (r.StartsWith("ok") || r == "fn"))
+            _squelchOpen = v != "0";
+            UpdateSquelchLabel();
+        }
+
+        private async Task ApplySquelchAsync(bool quiet)
+        {
+            UpdateSquelchLabel();
+            if (!_receiverOn || !_pageLoaded)
             {
-                if (!quiet) SetStatus("Squelch " + (on ? "aan" : "uit") + ".");
+                if (!quiet) SetStatus(_squelchLevel > 0
+                    ? "Squelch op " + SquelchText(_squelchLevel) + "; wordt toegepast zodra de ontvanger aan staat."
+                    : "Squelch uit.");
+                return;
             }
-            else if (!quiet)
+            // eigen squelch op de S-meter; de aan/uit-squelch van de WebSDR zelf uit
+            string arg = _squelchLevel > 0 ? SquelchDbm(_squelchLevel).ToString(Inv) : "null";
+            string r = await RunJsAsync("window.__sdrSquelchLevel ? window.__sdrSquelchLevel(" + arg + ") : 'noscript'");
+            if (_siteSquelch || _squelchLevel <= 0)
             {
-                SetStatus("De squelch-schakelaar is niet gevonden op de WebSDR-pagina (" + (r ?? "?") + ").");
+                await RunJsAsync("window.__sdrSquelch ? window.__sdrSquelch(false) : 'noscript'");
+                _siteSquelch = false;
             }
+            if (_squelchLevel <= 0) _squelchOpen = true;
+            UpdateSquelchLabel();
+            if (quiet) return;
+            if (r == "noscript" || r == null)
+                SetStatus("Squelch kon niet worden ingesteld (hulpscript niet geladen).");
+            else
+                SetStatus(_squelchLevel > 0
+                    ? "Squelch op " + SquelchText(_squelchLevel) + " (" + SquelchDbm(_squelchLevel) + " dBm): zwakkere signalen en ruis worden stil."
+                    : "Squelch uit.");
         }
 
         // ------------------------------------------------------------------
@@ -3840,6 +3975,11 @@ namespace SdrTwente
             if (m.StartsWith("notch:"))
             {
                 OnAutoNotch(m.Substring(6));
+                return;
+            }
+            if (m.StartsWith("sq:"))
+            {
+                OnSquelchMessage(m.Substring(3));
                 return;
             }
             if (m.StartsWith("sstv:"))
@@ -4290,7 +4430,13 @@ namespace SdrTwente
                     if (parts.Length >= 4 && int.TryParse(parts[3], out st) && st >= 0 && st < StepNames.Length)
                         _cmbStep.SelectedIndex = st;
                     if (parts.Length >= 5) _chkCrop.Checked = (parts[4] != "0");
-                    if (parts.Length >= 6) _squelchOn = (parts[5] == "1");
+                    // squelch: vanaf 1.0.1.13 de stand van de schuif in veld 9; oude aan/uit-stand wordt S3
+                    int sq;
+                    if (parts.Length >= 9 && int.TryParse(parts[8], out sq)) _squelchLevel = Math.Max(0, Math.Min(13, sq));
+                    else if (parts.Length >= 6 && parts[5] == "1") _squelchLevel = 3;
+                    _sqLoading = true;
+                    _trkSquelch.Value = _squelchLevel;
+                    _sqLoading = false;
                     int ct, cb;
                     if (parts.Length >= 8 && int.TryParse(parts[6], out ct) && int.TryParse(parts[7], out cb))
                     {
@@ -4309,7 +4455,7 @@ namespace SdrTwente
             {
                 Directory.CreateDirectory(Util.DataDir);
                 File.WriteAllText(SettingsFile,
-                    FreqString() + ";" + _currentMode + ";" + (_chkMute.Checked ? "1" : "0") + ";" + _cmbStep.SelectedIndex + ";" + (_chkCrop.Checked ? "1" : "0") + ";" + (_squelchOn ? "1" : "0") + ";" + (int)_numCropTop.Value + ";" + (int)_numCropBottom.Value);
+                    FreqString() + ";" + _currentMode + ";" + (_chkMute.Checked ? "1" : "0") + ";" + _cmbStep.SelectedIndex + ";" + (_chkCrop.Checked ? "1" : "0") + ";" + (_squelchLevel > 0 ? "1" : "0") + ";" + (int)_numCropTop.Value + ";" + (int)_numCropBottom.Value + ";" + _squelchLevel);
             }
             catch (Exception) { }
         }
