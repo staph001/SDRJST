@@ -29,7 +29,7 @@ namespace SdrTwente
     internal static class AppInfo
     {
         public const string Name = "SDR Twente Template Jan Staphorst";
-        public const string Version = "1.0.1.12";
+        public const string Version = "1.0.1.13";
         public static string Title { get { return Name + " " + Version; } }
     }
 
@@ -2836,9 +2836,9 @@ namespace SdrTwente
             {
                 Width = 290, Height = 20,
                 TextAlign = ContentAlignment.MiddleCenter,
-                Font = new Font("Consolas", 9f),
+                Font = new Font("Consolas", 9.75f, FontStyle.Bold),
                 BackColor = Color.Black,
-                ForeColor = Color.FromArgb(120, 160, 130),
+                ForeColor = Color.FromArgb(150, 255, 175),
                 Margin = new Padding(0, 0, 0, 6),
                 Text = "UTC",
             };
