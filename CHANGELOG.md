@@ -3,6 +3,12 @@
 Zet bovenaan een blok `## <versie>` voor elke nieuwe versie. De tekst onder dat kopje komt
 automatisch op de downloadpagina en in de updatemelding van het programma.
 
+## 1.0.1.12
+- Nieuw: het adresvak in **Opties** is nu een rolmenu. Elk adres dat je invult wordt bewaard; met het pijltje kies je een eerder gebruikte ontvanger en het programma schakelt meteen over. WebSDR Twente staat altijd bovenaan.
+- Met de knop **X** naast het adres haal je een adres uit de lijst.
+- Hersteld: de S-meter bleef bij sommige andere WebSDR-ontvangers op "geen meting" staan. Het programma zoekt de signaalsterkte nu beter op de pagina (ook in frames).
+- "Pagina-info kopiëren" geeft nu ook informatie over de S-meter mee. Werkt de S-meter bij een ontvanger nog steeds niet, stuur die info dan op.
+
 ## 1.0.1.11
 - Nieuw: in het tabblad **Opties** kun je zelf het adres van een andere SDR-ontvanger invullen (bijvoorbeeld een andere WebSDR van websdr.org). Druk op Toepassen of Enter. Het programma onthoudt het adres.
 - Standaard blijft WebSDR Twente. Met de knop **Standaard (Twente)** ga je altijd terug naar Twente.
