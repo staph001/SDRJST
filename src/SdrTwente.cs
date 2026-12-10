@@ -29,7 +29,7 @@ namespace SdrTwente
     internal static class AppInfo
     {
         public const string Name = "SDR Twente Template Jan Staphorst";
-        public const string Version = "1.0.1.13";
+        public const string Version = "1.0.1.14";
         public static string Title { get { return Name + " " + Version; } }
     }
 
@@ -4430,7 +4430,7 @@ namespace SdrTwente
                     if (parts.Length >= 4 && int.TryParse(parts[3], out st) && st >= 0 && st < StepNames.Length)
                         _cmbStep.SelectedIndex = st;
                     if (parts.Length >= 5) _chkCrop.Checked = (parts[4] != "0");
-                    // squelch: vanaf 1.0.1.13 de stand van de schuif in veld 9; oude aan/uit-stand wordt S3
+                    // squelch: vanaf 1.0.1.14 de stand van de schuif in veld 9; oude aan/uit-stand wordt S3
                     int sq;
                     if (parts.Length >= 9 && int.TryParse(parts[8], out sq)) _squelchLevel = Math.Max(0, Math.Min(13, sq));
                     else if (parts.Length >= 6 && parts[5] == "1") _squelchLevel = 3;
