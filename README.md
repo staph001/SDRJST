@@ -1,4 +1,4 @@
-# SDR Twente Template Jan Staphorst
+# SDR Template Jan Staphorst
 
 Windows-programma voor de WebSDR van de Universiteit Twente (http://websdr.ewi.utwente.nl:8901/).
 
