@@ -61,7 +61,7 @@ b64l = '\n'.join(b64[i:i + 120] for i in range(0, len(b64), 120))
 
 header = ('<# : Dit is een gecombineerd batch/PowerShell-bestand. Dubbelklik om te installeren.\n'
           '@echo off\n'
-          'title SDR Twente Template Jan Staphorst ' + version + ' - installatie\n'
+          'title SDR Template Jan Staphorst ' + version + ' - installatie\n'
           'powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$f=\'%~f0\'; Invoke-Expression ([IO.File]::ReadAllText($f))"\n'
           'exit /b\n'
           '#>\n')
@@ -73,7 +73,7 @@ body += "$IconB64 = (@'\n" + b64l + "\n'@) -replace '\\s',''\n\n" + ps
 body = body.replace('\r\n', '\n').replace('\n', '\r\n')
 
 os.makedirs(out, exist_ok=True)
-name = 'Installeer-SDR-Twente-Template-Jan-Staphorst-' + version + '.bat'
+name = 'Installeer-SDR-Template-Jan-Staphorst-' + version + '.bat'
 with open(os.path.join(out, name), 'w', newline='', encoding='ascii') as f:
     f.write(body)
 
