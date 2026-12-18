@@ -52,5 +52,5 @@ jobs:
           gh release create "v$v" '${{ steps.asm.outputs.installer }}' 'dist/Installeer-SDR-Twente.bat' `
             --repo '${{ github.repository }}' `
             --target '${{ github.sha }}' `
-            --title "SDR Twente Template Jan Staphorst $v" `
+            --title "SDR Template Jan Staphorst $v" `
             --notes-file dist/release-notes.md
