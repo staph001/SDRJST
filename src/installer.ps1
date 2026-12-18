@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
 
-$AppName   = 'SDR Twente Template Jan Staphorst'
+$AppName   = 'SDR Template Jan Staphorst'
 $AppVer    = '1.0.1.3'
 $ExeName   = 'SdrTwente.exe'
 $Dest      = Join-Path $env:LOCALAPPDATA 'Programs\SdrTwente'
@@ -208,7 +208,7 @@ try {
     $shell = New-Object -ComObject WScript.Shell
     $desktop = [Environment]::GetFolderPath('Desktop')
     $startm  = [Environment]::GetFolderPath('Programs')
-    foreach ($old in (Join-Path $desktop 'SDR Twente.lnk'), (Join-Path $startm 'SDR Twente.lnk')) {
+    foreach ($old in (Join-Path $desktop 'SDR Twente.lnk'), (Join-Path $startm 'SDR Twente.lnk'), (Join-Path $desktop 'SDR Twente Template Jan Staphorst.lnk'), (Join-Path $startm 'SDR Twente Template Jan Staphorst.lnk')) {
         Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue
     }
     $lnks = @((Join-Path $desktop "$AppName.lnk"), (Join-Path $startm "$AppName.lnk"))

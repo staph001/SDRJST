@@ -1,4 +1,4 @@
-// Hulpscript voor SDR Twente Template Jan Staphorst.
+// Hulpscript voor SDR Template Jan Staphorst.
 // Wordt in de WebSDR-pagina geladen voordat de eigen scripts van de pagina starten.
 (function () {
   if (window.__sdrHelpers) return;

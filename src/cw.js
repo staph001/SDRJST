@@ -1,4 +1,4 @@
-// CW-decoder (morse naar tekst) voor SDR Twente Template Jan Staphorst.
+// CW-decoder (morse naar tekst) voor SDR Template Jan Staphorst.
 // Toondetectie met I/Q-menging, adaptieve drempel, automatische snelheid (WPM) en toonzoeker.
 (function (root) {
   'use strict';

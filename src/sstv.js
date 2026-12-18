@@ -1,4 +1,4 @@
-// SSTV-decoder voor SDR Twente Template Jan Staphorst.
+// SSTV-decoder voor SDR Template Jan Staphorst.
 // Ondersteunt: Martin M1/M2, Scottie S1/S2/DX, Robot 36/72, PD50/90/120/180.
 // Automatische modeherkenning via de VIS-code, en lijn-voor-lijn synchronisatie
 // (corrigeert scheefstand door kleine verschillen in samplefrequentie).

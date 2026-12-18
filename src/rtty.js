@@ -1,4 +1,4 @@
-// RTTY-decoder (Baudot/ITA2) voor SDR Twente Template Jan Staphorst.
+// RTTY-decoder (Baudot/ITA2) voor SDR Template Jan Staphorst.
 // Twee-toonsdetectie (mark/space) met een bit-lang integratiefilter, ruisreferentie buiten de band,
 // asynchrone tekenontvangst (1 start, 5 data, 1,5 stop), automatisch afstemmen en automatische polariteit.
 (function (root) {

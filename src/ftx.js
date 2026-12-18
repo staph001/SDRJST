@@ -1,4 +1,4 @@
-// FT8/FT4-decoder voor SDR Twente Template Jan Staphorst.
+// FT8/FT4-decoder voor SDR Template Jan Staphorst.
 // LDPC(174,91)-tabel uit WSJT-X (ldpc_174_91_c_parity), CRC-14 poly 0x2757.
 (function (root) {
   'use strict';

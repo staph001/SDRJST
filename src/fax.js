@@ -1,5 +1,5 @@
 // Weerfax-decoder (HF-FAX, WMO: IOC 576, 120/60/90 LPM, 1500 Hz zwart - 2300 Hz wit)
-// voor SDR Twente Template Jan Staphorst. Automatische start (300 Hz-toon), uitlijning op de
+// voor SDR Template Jan Staphorst. Automatische start (300 Hz-toon), uitlijning op de
 // phasing-pulsen inclusief scheefstandcorrectie, en stop (450 Hz-toon).
 (function (root) {
   'use strict';

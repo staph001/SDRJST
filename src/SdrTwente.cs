@@ -17,8 +17,8 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-[assembly: System.Reflection.AssemblyTitle("SDR Twente Template Jan Staphorst")]
-[assembly: System.Reflection.AssemblyProduct("SDR Twente Template Jan Staphorst")]
+[assembly: System.Reflection.AssemblyTitle("SDR Template Jan Staphorst")]
+[assembly: System.Reflection.AssemblyProduct("SDR Template Jan Staphorst")]
 [assembly: System.Reflection.AssemblyDescription("Bediening van de WebSDR van de Universiteit Twente")]
 [assembly: System.Reflection.AssemblyVersion("1.0.1.2")]
 [assembly: System.Reflection.AssemblyFileVersion("1.0.1.2")]
@@ -28,8 +28,8 @@ namespace SdrTwente
     // Naam en versie van het softwarepakket. Bij elke verbetering wordt de versie opgehoogd.
     internal static class AppInfo
     {
-        public const string Name = "SDR Twente Template Jan Staphorst";
-        public const string Version = "1.0.1.14";
+        public const string Name = "SDR Template Jan Staphorst";
+        public const string Version = "1.0.1.15";
         public static string Title { get { return Name + " " + Version; } }
     }
 
