@@ -3,6 +3,9 @@
 Zet bovenaan een blok `## <versie>` voor elke nieuwe versie. De tekst onder dat kopje komt
 automatisch op de downloadpagina en in de updatemelding van het programma.
 
+## 1.0.1.15
+- Het programma heet nu **SDR Template Jan Staphorst**. De snelkoppelingen op het bureaublad en in het Startmenu krijgen de nieuwe naam; de oude worden opgeruimd. Je instellingen, logboek en geheugenplaatsen blijven gewoon bewaard.
+
 ## 1.0.1.14
 - Nieuw: de squelch is nu een **schuif**. Je stelt zelf in vanaf welke signaalsterkte je geluid hoort (Uit, S1 t/m S9, S9+10 t/m S9+40). Het vakje naast de schuif is groen als het geluid open is en grijs als het dicht is. De decoders krijgen altijd het onbewerkte geluid.
 - Nieuw: **40 geheugenplaatsen** (was 16) in een strook boven het DX-cluster, met de SAVE-knop ernaast. Je bestaande geheugenplaatsen blijven bewaard als M1 t/m M16.
