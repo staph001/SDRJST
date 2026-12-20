@@ -4,10 +4,10 @@ Zet bovenaan een blok `## <versie>` voor elke nieuwe versie. De tekst onder dat 
 automatisch op de downloadpagina en in de updatemelding van het programma.
 
 ## 1.0.1.16
-- Nieuw (proefversie): luisteren met een eigen **USB-dongel** (RTL-SDR Blog V3 of V4) in plaats van via een WebSDR. In het tabblad **Opties** staat de keuze *Bron van de ontvangst* (WebSDR of USB-dongel) en de knop **USB-dongel koppelen**. Het adres van de WebSDR en het rolmenu blijven gewoon werken; kies je een adres, dan schakelt het programma terug naar de WebSDR.
+- Nieuw: luisteren met een eigen **USB-dongel** (RTL-SDR Blog V3 of V4) in plaats van via een WebSDR. In het tabblad **Opties** staat de keuze *Bron van de ontvangst* (WebSDR of USB-dongel) en de knop **USB-dongel koppelen**. Het adres van de WebSDR en het rolmenu blijven gewoon werken; kies je een adres, dan schakelt het programma terug naar de WebSDR.
 - Met de dongel werken afstemmen, geheugenplaatsen, DX-cluster, squelch, opnemen en de decoders net als bij een WebSDR. Rechts zie je een eigen waterval van 960 kHz breed; klik op een signaal om af te stemmen. Modes: AM, LSB, USB, CW en FM.
 - Eenmalig nodig: de WinUSB-driver met Zadig (uitleg in Help, F1). De installer haalt zelf de driver van RTL-SDR Blog (rtlsdr.dll) op.
-- De S-meter is bij de dongel een schatting.
+- De S-meter is bij de dongel een schatting. Werkt iets niet met jouw dongel? Meld dan het type dongel, de frequentie en de foutmelding.
 
 ## 1.0.1.15
 - Het programma heet nu **SDR Template Jan Staphorst**. De snelkoppelingen op het bureaublad en in het Startmenu krijgen de nieuwe naam; de oude worden opgeruimd. Je instellingen, logboek en geheugenplaatsen blijven gewoon bewaard.
