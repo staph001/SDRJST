@@ -9,6 +9,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
@@ -29,7 +30,7 @@ namespace SdrTwente
     internal static class AppInfo
     {
         public const string Name = "SDR Template Jan Staphorst";
-        public const string Version = "1.0.1.15";
+        public const string Version = "1.0.1.16";
         public static string Title { get { return Name + " " + Version; } }
     }
 
@@ -1542,6 +1543,17 @@ namespace SdrTwente
             "- Map met logboek / opnamen openen.",
             "- Pagina-info kopi\u00EBren: handig bij problemen met de weergave van de waterval.",
             "",
+            "# USB-dongel (RTL-SDR Blog V3 / V4)",
+            "- Je kunt ook luisteren met een eigen RTL-SDR-dongel in een USB-poort, in plaats van via een WebSDR op internet. Dat werkt met de RTL-SDR Blog V3 en V4 (en de meeste andere RTL-SDR-sticks met een R820T- of R828D-tuner).",
+            "- Eenmalig: installeer de WinUSB-driver. Download Zadig (zadig.akeo.ie), steek de dongel in, kies in Zadig Options > List All Devices, kies \"Bulk-In, Interface (Interface 0)\" (of \"RTL2838UHIDIR\"), zorg dat rechts WinUSB staat en klik op Replace Driver. Heb je SDR# al eens met deze dongel gebruikt, dan is dit al gebeurd.",
+            "- Ga naar het tabblad Opties en klik op USB-dongel koppelen. Het programma zoekt de dongel, laat zien welke het is en schakelt over. Daarna kun je met de keuze Bron van de ontvangst wisselen tussen WebSDR en USB-dongel. Kies je een WebSDR-adres, dan schakelt het programma ook terug naar de WebSDR.",
+            "- Afstemmen, geheugenplaatsen, DX-cluster, squelch, opnemen en alle decoders werken met de dongel net als met een WebSDR. In de waterval (960 kHz breed) klik je op een signaal om erop af te stemmen; de gele streep is je afstemming.",
+            "- Versterking: begin rond 30 dB. Hoort of ziet de waterval veel storing of spookstations, zet hem lager. Bij de V3 onder 24 MHz (direct sampling) heeft de versterking geen invloed.",
+            "- HF: de V4 heeft een ingebouwde upconverter en ontvangt HF zonder extra instellingen. De V3 gebruikt onder 24 MHz direct sampling; dat werkt, maar sterke zenders kunnen op een tweede plek terugkomen.",
+            "- Bias-tee: zet 4,5 V op de antenne-ingang voor een actieve antenne of voorversterker. Alleen aanzetten als je antenne daarom vraagt.",
+            "- De S-meter is bij de dongel een schatting (de dongel is niet geijkt).",
+            "- De dongel kan maar door een programma tegelijk gebruikt worden. Sluit SDR#, SDR++ en dergelijke als je de dongel hier gebruikt.",
+            "",
             "# Updates",
             "- Controleren op updates (tabblad Opties): kijkt op GitHub (github.com/staph001/SDRJST) of er een nieuwere versie is.",
             "- Is er een nieuwe versie, dan zie je wat er nieuw is en kun je meteen bijwerken. Het programma sluit, de nieuwe versie wordt ge\u00EFnstalleerd en daarna weer gestart. Logboek, geheugenplaatsen en instellingen blijven bewaard.",
@@ -2331,6 +2343,699 @@ namespace SdrTwente
     // ======================================================================
     // Hoofdvenster
     // ======================================================================
+    // ------------------------------------------------------------------
+    // USB-dongel (RTL-SDR Blog V3 / V4) via rtlsdr.dll van RTL-SDR Blog
+    // ------------------------------------------------------------------
+    internal static class RtlNative
+    {
+        private const string Dll = "rtlsdr.dll";
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern uint rtlsdr_get_device_count();
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern int rtlsdr_get_device_usb_strings(uint index, byte[] manufact, byte[] product, byte[] serial);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern int rtlsdr_open(out IntPtr dev, uint index);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern int rtlsdr_close(IntPtr dev);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern int rtlsdr_get_tuner_type(IntPtr dev);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern int rtlsdr_get_tuner_gains(IntPtr dev, int[] gains);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern int rtlsdr_set_tuner_gain_mode(IntPtr dev, int manual);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern int rtlsdr_set_tuner_gain(IntPtr dev, int gain);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern int rtlsdr_set_agc_mode(IntPtr dev, int on);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern int rtlsdr_set_sample_rate(IntPtr dev, uint rate);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern int rtlsdr_set_center_freq(IntPtr dev, uint freq);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern int rtlsdr_set_freq_correction(IntPtr dev, int ppm);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern int rtlsdr_set_bias_tee(IntPtr dev, int on);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern int rtlsdr_get_direct_sampling(IntPtr dev);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern int rtlsdr_reset_buffer(IntPtr dev);
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] public static extern int rtlsdr_read_sync(IntPtr dev, byte[] buf, int len, out int nRead);
+
+        public static string Str(byte[] b)
+        {
+            int n = Array.IndexOf(b, (byte)0);
+            if (n < 0) n = b.Length;
+            return Encoding.ASCII.GetString(b, 0, n).Trim();
+        }
+
+        public static string TunerName(int t)
+        {
+            switch (t)
+            {
+                case 1: return "E4000";
+                case 2: return "FC0012";
+                case 3: return "FC0013";
+                case 4: return "FC2580";
+                case 5: return "R820T";
+                case 6: return "R828D";
+                default: return "onbekend";
+            }
+        }
+
+        // Herkent de dongel aan de USB-teksten die RTL-SDR Blog in de EEPROM zet.
+        public static string ModelName(string manufact, string product, int tuner)
+        {
+            if (product.IndexOf("Blog V4L", StringComparison.OrdinalIgnoreCase) >= 0) return "RTL-SDR Blog V4L";
+            if (product.IndexOf("Blog V4", StringComparison.OrdinalIgnoreCase) >= 0) return "RTL-SDR Blog V4";
+            if (manufact.IndexOf("RTLSDRBlog", StringComparison.OrdinalIgnoreCase) >= 0) return "RTL-SDR Blog V3";
+            return "RTL-SDR (tuner " + TunerName(tuner) + ")";
+        }
+
+        // Uitleg bij een foutcode van rtlsdr_open (libusb-codes).
+        public static string OpenError(int r)
+        {
+            switch (r)
+            {
+                case -3: return "Geen toegang tot de dongel (fout -3). Installeer de WinUSB-driver met Zadig, of start het programma opnieuw.";
+                case -4: return "De dongel is losgekoppeld (fout -4).";
+                case -5: return "De dongel is niet gevonden (fout -5).";
+                case -6: return "De dongel is al in gebruik door een ander programma, bijvoorbeeld SDR# of SDR++ (fout -6). Sluit dat programma eerst.";
+                case -12: return "De dongel heeft nog niet de juiste driver (fout -12). Installeer de WinUSB-driver met Zadig (zie Help).";
+                default: return "De dongel kon niet worden geopend (fout " + r + "). Controleer de WinUSB-driver (Zadig) en of geen ander programma de dongel gebruikt.";
+            }
+        }
+    }
+
+    // Informatie over een gevonden dongel
+    internal class UsbDongleInfo
+    {
+        public string Model = "";
+        public string Tuner = "";
+        public int[] Gains = new int[0];   // in tienden van dB
+        public string Error;               // null = gelukt
+    }
+
+    // Signaalbewerking: 8-bit IQ op 960 kHz -> mengen -> decimeren naar 48 kHz -> demoduleren -> geluid.
+    // Bevat geen aanroepen naar de dongel, zodat het los te testen is.
+    internal class UsbDsp
+    {
+        public const int InRate = 960000;
+        public const int AudioRate = 48000;
+        public const int FftSize = 1024;
+
+        private static readonly float[] Lut = MakeLut();
+        private static float[] MakeLut()
+        {
+            var t = new float[256];
+            for (int i = 0; i < 256; i++) t[i] = (i - 127.4f) / 128f;
+            return t;
+        }
+
+        // decimeerfilters: 960k -> 192k (/5) -> 48k (/4)
+        private readonly Fir _decA = new Fir(Lowpass(31, 30000.0 / 960000.0, 0), 5);   // cutoff 30 kHz bij 960 kHz
+        private readonly Fir _decB = new Fir(Lowpass(63, 12000.0 / 192000.0, 0), 4);           // cutoff 12 kHz bij 192 kHz
+        private Fir _chan;
+        private string _mode = "";
+
+        // menger (NCO)
+        private double _rotRe = 1, _rotIm = 0, _stepRe = 1, _stepIm = 0;
+        private double _offsetHz = double.NaN;
+
+        // demodulatie
+        private float _prevRe, _prevIm;   // FM
+        private float _dc;                 // AM gelijkspanning
+        private float _lp;                 // FM laagdoorlaat
+        private double _cwPh;              // CW toon
+        private float _env = 0.01f;        // AGC
+        private int _hang;
+        private double _pwr;               // kanaalvermogen (S-meter)
+        private int _pwrN;
+
+        // waterval
+        private readonly float[] _fRe = new float[FftSize], _fIm = new float[FftSize];
+        private readonly double[] _acc = new double[FftSize];
+        private static readonly float[] Win = MakeWindow();
+        private int _fftFill = -1, _fftCount, _specGap;
+        private byte[] _specLine;
+
+        public double LastDbfs = -150;
+
+        private static float[] MakeWindow()
+        {
+            var w = new float[FftSize];
+            for (int i = 0; i < FftSize; i++) w[i] = (float)(0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (FftSize - 1)));
+            return w;
+        }
+
+        // windowed-sinc laagdoorlaatfilter; cutoff als fractie van de samplefrequentie, shift in fractie (complexe verschuiving)
+        public static float[] Lowpass(int n, double cutoff, double shift)
+        {
+            return MakeTaps(n, cutoff, shift)[0];
+        }
+
+        // [0] = reeel deel, [1] = imaginair deel van de filtercoefficienten
+        public static float[][] MakeTaps(int n, double cutoff, double shift)
+        {
+            var re = new float[n];
+            var im = new float[n];
+            double sum = 0;
+            var h = new double[n];
+            int m = n - 1;
+            for (int i = 0; i < n; i++)
+            {
+                double x = i - m / 2.0;
+                double s = Math.Abs(x) < 1e-9 ? 2 * cutoff : Math.Sin(2 * Math.PI * cutoff * x) / (Math.PI * x);
+                double w = 0.42 - 0.5 * Math.Cos(2 * Math.PI * i / m) + 0.08 * Math.Cos(4 * Math.PI * i / m);   // Blackman
+                h[i] = s * w;
+                sum += h[i];
+            }
+            for (int i = 0; i < n; i++)
+            {
+                double x = i - m / 2.0;
+                double v = h[i] / sum;
+                re[i] = (float)(v * Math.Cos(2 * Math.PI * shift * x));
+                im[i] = (float)(v * Math.Sin(2 * Math.PI * shift * x));
+            }
+            return new float[][] { re, im };
+        }
+
+        // Kanaalfilter per mode (bij 48 kHz)
+        private static Fir ChannelFilter(string mode)
+        {
+            double fs = AudioRate;
+            switch (mode)
+            {
+                case "usb": return new Fir(MakeTaps(255, 1250 / fs, 1550 / fs), 1);     // 300..2800 Hz
+                case "lsb": return new Fir(MakeTaps(255, 1250 / fs, -1550 / fs), 1);
+                case "cw": return new Fir(MakeTaps(383, 250 / fs, 0), 1);               // 500 Hz breed
+                case "fm": return new Fir(MakeTaps(127, 6000 / fs, 0), 1);
+                default: return new Fir(MakeTaps(191, 4500 / fs, 0), 1);               // AM: 9 kHz breed
+            }
+        }
+
+        // offsetHz = afgestemde frequentie min middenfrequentie van de dongel
+        public void SetTune(double offsetHz, string mode)
+        {
+            if (mode != _mode)
+            {
+                _mode = mode;
+                _chan = ChannelFilter(mode);
+                _env = 0.01f; _hang = 0; _dc = 0; _lp = 0;
+            }
+            if (offsetHz != _offsetHz)
+            {
+                _offsetHz = offsetHz;
+                double w = -2 * Math.PI * offsetHz / InRate;
+                _stepRe = Math.Cos(w);
+                _stepIm = Math.Sin(w);
+            }
+        }
+
+        // Verwerkt n bytes (n/2 IQ-paren). Geeft het aantal geluidssamples terug dat in audio[] is gezet.
+        public int Process(byte[] iq, int n, short[] audio)
+        {
+            if (_chan == null) SetTune(0, "am");
+            int outN = 0;
+            double rr = _rotRe, ri = _rotIm, sr = _stepRe, si = _stepIm;
+            float aRe, aIm, bRe, bIm, cRe, cIm;
+            for (int k = 0; k + 1 < n; k += 2)
+            {
+                float xr = Lut[iq[k]], xi = Lut[iq[k + 1]];
+
+                // waterval: elke ~25 ms een blok van 1024 samples
+                if (_fftFill >= 0)
+                {
+                    _fRe[_fftFill] = xr * Win[_fftFill];
+                    _fIm[_fftFill] = xi * Win[_fftFill];
+                    if (++_fftFill == FftSize) { FinishFft(); _fftFill = -1; _specGap = 0; }
+                }
+                else if (++_specGap >= InRate / 40) _fftFill = 0;
+
+                // mengen naar 0 Hz
+                float mr = (float)(xr * rr - xi * ri);
+                float mi = (float)(xr * ri + xi * rr);
+                double t = rr * sr - ri * si;
+                ri = rr * si + ri * sr;
+                rr = t;
+
+                if (!_decA.Push(mr, mi, out aRe, out aIm)) continue;
+                if (!_decB.Push(aRe, aIm, out bRe, out bIm)) continue;
+                _chan.Push(bRe, bIm, out cRe, out cIm);
+                audio[outN++] = Demod(cRe, cIm);
+            }
+            // rotor normaliseren tegen afronding
+            double mag = Math.Sqrt(rr * rr + ri * ri);
+            _rotRe = rr / mag;
+            _rotIm = ri / mag;
+            if (_pwrN > 0)
+            {
+                LastDbfs = 10 * Math.Log10(_pwr / _pwrN + 1e-20);
+                _pwr = 0; _pwrN = 0;
+            }
+            return outN;
+        }
+
+        private short Demod(float re, float im)
+        {
+            _pwr += re * re + im * im;
+            _pwrN++;
+            float y;
+            switch (_mode)
+            {
+                case "fm":
+                    {
+                        // fasedetector; 5 kHz zwaai geeft volle schaal
+                        float dr = re * _prevRe + im * _prevIm;
+                        float di = im * _prevRe - re * _prevIm;
+                        _prevRe = re; _prevIm = im;
+                        float f = (float)Math.Atan2(di, dr) * (AudioRate / (2f * (float)Math.PI * 5000f));
+                        _lp += (f - _lp) * 0.33f;   // ca. 3 kHz laagdoorlaat / de-emphasis
+                        y = _lp * 0.8f;
+                        return Clip(y);
+                    }
+                case "usb":
+                case "lsb":
+                    y = re;
+                    break;
+                case "cw":
+                    {
+                        // signaal op de afstemfrequentie wordt een toon van 700 Hz
+                        _cwPh += 2 * Math.PI * 700 / AudioRate;
+                        if (_cwPh > Math.PI) _cwPh -= 2 * Math.PI;
+                        y = (float)(re * Math.Cos(_cwPh) - im * Math.Sin(_cwPh));
+                        break;
+                    }
+                default:
+                    {
+                        // AM (ook AM-sync): omhullende min gelijkspanning
+                        float a = (float)Math.Sqrt(re * re + im * im);
+                        _dc += (a - _dc) * 0.0005f;
+                        y = a - _dc;
+                        break;
+                    }
+            }
+            return Clip(Agc(y));
+        }
+
+        // automatische versterking: snel omlaag, na 0,3 s langzaam omhoog
+        private float Agc(float y)
+        {
+            const float target = 0.3f, maxGain = 3000f;
+            float a = Math.Abs(y);
+            if (a > _env) { _env += (a - _env) * 0.05f; _hang = AudioRate * 3 / 10; }
+            else if (_hang > 0) _hang--;
+            else _env *= 0.99997f;
+            float env = Math.Max(_env, target / maxGain);
+            return y * (target / env);
+        }
+
+        private static short Clip(float y)
+        {
+            if (y > 0.98f) y = 0.98f;
+            else if (y < -0.98f) y = -0.98f;
+            return (short)(y * 32767);
+        }
+
+        private void FinishFft()
+        {
+            var re = (float[])_fRe.Clone();
+            var im = (float[])_fIm.Clone();
+            Fft(re, im);
+            for (int i = 0; i < FftSize; i++) _acc[i] += re[i] * re[i] + im[i] * im[i];
+            if (++_fftCount < 4) return;
+            // 0 = laagste frequentie (midden - 480 kHz), FftSize-1 = hoogste
+            var line = new byte[FftSize];
+            double norm = 1.0 / (_fftCount * (FftSize * 0.375) * FftSize);
+            for (int i = 0; i < FftSize; i++)
+            {
+                int src = (i + FftSize / 2) % FftSize;
+                double db = 10 * Math.Log10(_acc[src] * norm + 1e-20);
+                int v = (int)Math.Round((db + 140) * 2);
+                line[i] = (byte)(v < 0 ? 0 : (v > 255 ? 255 : v));
+                _acc[src] = 0;
+            }
+            _fftCount = 0;
+            _specLine = line;
+        }
+
+        // nieuwe watervallijn (dB = waarde/2 - 140), of null
+        public byte[] TakeSpectrum()
+        {
+            var l = _specLine;
+            _specLine = null;
+            return l;
+        }
+
+        private static void Fft(float[] re, float[] im)
+        {
+            int n = re.Length;
+            for (int i = 1, j = 0; i < n; i++)
+            {
+                int bit = n >> 1;
+                for (; (j & bit) != 0; bit >>= 1) j ^= bit;
+                j ^= bit;
+                if (i < j)
+                {
+                    float t = re[i]; re[i] = re[j]; re[j] = t;
+                    t = im[i]; im[i] = im[j]; im[j] = t;
+                }
+            }
+            for (int len = 2; len <= n; len <<= 1)
+            {
+                double ang = -2 * Math.PI / len;
+                float wr = (float)Math.Cos(ang), wi = (float)Math.Sin(ang);
+                for (int i = 0; i < n; i += len)
+                {
+                    float cr = 1, ci = 0;
+                    for (int j = 0; j < len / 2; j++)
+                    {
+                        int a = i + j, b = i + j + len / 2;
+                        float vr = re[b] * cr - im[b] * ci;
+                        float vi = re[b] * ci + im[b] * cr;
+                        re[b] = re[a] - vr; im[b] = im[a] - vi;
+                        re[a] += vr; im[a] += vi;
+                        float t = cr * wr - ci * wi;
+                        ci = cr * wi + ci * wr;
+                        cr = t;
+                    }
+                }
+            }
+        }
+
+        // FIR-filter voor complexe samples met (optioneel) complexe coefficienten en decimatie
+        private class Fir
+        {
+            private readonly float[] _hr, _hi;
+            private readonly float[] _xr, _xi;
+            private readonly int _n, _dec;
+            private readonly bool _complex;
+            private int _pos, _cnt;
+
+            public Fir(float[] taps, int dec) : this(new float[][] { taps, null }, dec) { }
+
+            public Fir(float[][] taps, int dec)
+            {
+                _hr = taps[0];
+                _hi = taps[1];
+                _n = _hr.Length;
+                _complex = false;
+                if (_hi != null)
+                    for (int i = 0; i < _n; i++) if (Math.Abs(_hi[i]) > 1e-9f) { _complex = true; break; }
+                _xr = new float[2 * _n];
+                _xi = new float[2 * _n];
+                _dec = dec;
+            }
+
+            public bool Push(float re, float im, out float oRe, out float oIm)
+            {
+                _pos = _pos == 0 ? _n - 1 : _pos - 1;
+                _xr[_pos] = _xr[_pos + _n] = re;
+                _xi[_pos] = _xi[_pos + _n] = im;
+                if (++_cnt < _dec) { oRe = oIm = 0; return false; }
+                _cnt = 0;
+                float sr = 0, si = 0;
+                int p = _pos;
+                if (_complex)
+                {
+                    for (int k = 0; k < _n; k++, p++)
+                    {
+                        sr += _xr[p] * _hr[k] - _xi[p] * _hi[k];
+                        si += _xr[p] * _hi[k] + _xi[p] * _hr[k];
+                    }
+                }
+                else
+                {
+                    for (int k = 0; k < _n; k++, p++)
+                    {
+                        sr += _xr[p] * _hr[k];
+                        si += _xi[p] * _hr[k];
+                    }
+                }
+                oRe = sr; oIm = si;
+                return true;
+            }
+        }
+    }
+
+    // Leest de dongel uit in een eigen thread en levert geluid, watervallijnen en signaalsterkte.
+    // Alle aanroepen naar de dongel gebeuren in die thread (behalve openen en sluiten).
+    internal class UsbReceiver
+    {
+        public const int SpanHz = UsbDsp.InRate;
+        private const int ReadLen = 65536;           // ca. 34 ms bij 960 kHz
+        private const int OffsetHz = 150000;         // afgestemde frequentie ligt naast het midden (geen DC-piek)
+
+        private IntPtr _dev = IntPtr.Zero;
+        private System.Threading.Thread _thread;
+        private volatile bool _stop;
+        private readonly UsbDsp _dsp = new UsbDsp();
+        private readonly object _lock = new object();
+
+        private long _tunedHz = 198000;
+        private string _mode = "am";
+        private int _gain = -1;      // tienden van dB, -1 = automatisch
+        private int _ppm;
+        private bool _bias;
+        private bool _dirtyFreq = true, _dirtyGain = true, _dirtyPpm = true, _dirtyBias = true;
+        private long _centerHz;
+        private int[] _gains = new int[0];
+
+        public string Model = "";
+        public string Tuner = "";
+        public volatile bool DirectSampling;
+        public int ActualGain;       // tienden van dB (laatst ingesteld)
+
+        // gebeurtenissen (komen uit de leesthread)
+        public event Action<short[], int> Audio;                 // samples, aantal
+        public event Action<long, long, byte[]> Spectrum;        // midden (Hz), afgestemd (Hz), lijn
+        public event Action<double> Level;                       // geschat dBm
+        public event Action<string> Failed;
+
+        public bool Running { get { return _thread != null; } }
+        public long CenterHz { get { return System.Threading.Interlocked.Read(ref _centerHz); } }
+
+        // Zoekt de eerste dongel, opent hem kort en leest gegevens uit.
+        public static UsbDongleInfo Probe()
+        {
+            var info = new UsbDongleInfo();
+            try
+            {
+                uint count = RtlNative.rtlsdr_get_device_count();
+                if (count == 0)
+                {
+                    info.Error = "Geen RTL-SDR-dongel gevonden.\n\nZit de dongel in een USB-poort? Is de WinUSB-driver met Zadig geinstalleerd? (zie Help)";
+                    return info;
+                }
+                IntPtr dev;
+                int r = RtlNative.rtlsdr_open(out dev, 0);
+                if (r < 0 || dev == IntPtr.Zero)
+                {
+                    info.Error = RtlNative.OpenError(r);
+                    return info;
+                }
+                try { Describe(dev, info); }
+                finally { RtlNative.rtlsdr_close(dev); }
+            }
+            catch (DllNotFoundException)
+            {
+                info.Error = "Het bestand rtlsdr.dll ontbreekt in de programmamap.\nVoer het installatiebestand opnieuw uit (het haalt de RTL-SDR Blog-driver op).";
+            }
+            catch (BadImageFormatException)
+            {
+                info.Error = "Het bestand rtlsdr.dll past niet bij deze Windows-versie (32/64 bit).\nVoer het installatiebestand opnieuw uit.";
+            }
+            catch (Exception ex)
+            {
+                info.Error = "Fout bij het zoeken van de dongel: " + ex.Message;
+            }
+            return info;
+        }
+
+        private static void Describe(IntPtr dev, UsbDongleInfo info)
+        {
+            var m = new byte[256]; var p = new byte[256]; var s = new byte[256];
+            RtlNative.rtlsdr_get_device_usb_strings(0, m, p, s);
+            int tuner = RtlNative.rtlsdr_get_tuner_type(dev);
+            info.Tuner = RtlNative.TunerName(tuner);
+            info.Model = RtlNative.ModelName(RtlNative.Str(m), RtlNative.Str(p), tuner);
+            int n = RtlNative.rtlsdr_get_tuner_gains(dev, null);
+            if (n > 0)
+            {
+                var g = new int[n];
+                RtlNative.rtlsdr_get_tuner_gains(dev, g);
+                info.Gains = g;
+            }
+        }
+
+        // Opent de dongel en start het uitlezen. Geeft null bij succes, anders een foutmelding.
+        public string Start()
+        {
+            if (Running) return null;
+            var info = new UsbDongleInfo();
+            try
+            {
+                if (RtlNative.rtlsdr_get_device_count() == 0)
+                    return "Geen RTL-SDR-dongel gevonden.\n\nZit de dongel in een USB-poort? Is de WinUSB-driver met Zadig geinstalleerd? (zie Help)";
+                IntPtr dev;
+                int r = RtlNative.rtlsdr_open(out dev, 0);
+                if (r < 0 || dev == IntPtr.Zero) return RtlNative.OpenError(r);
+                _dev = dev;
+                Describe(dev, info);
+                Model = info.Model;
+                Tuner = info.Tuner;
+                _gains = info.Gains;
+                RtlNative.rtlsdr_set_agc_mode(dev, 0);                 // RTL-AGC uit (werkt niet goed op de V4)
+                r = RtlNative.rtlsdr_set_sample_rate(dev, (uint)UsbDsp.InRate);
+                if (r < 0) { Close(); return "De dongel accepteert de samplefrequentie niet (fout " + r + ")."; }
+            }
+            catch (DllNotFoundException)
+            {
+                Close();
+                return "Het bestand rtlsdr.dll ontbreekt in de programmamap.\nVoer het installatiebestand opnieuw uit (het haalt de RTL-SDR Blog-driver op).";
+            }
+            catch (BadImageFormatException)
+            {
+                Close();
+                return "Het bestand rtlsdr.dll past niet bij deze Windows-versie (32/64 bit).\nVoer het installatiebestand opnieuw uit.";
+            }
+            catch (Exception ex)
+            {
+                Close();
+                return "Fout bij openen van de dongel: " + ex.Message;
+            }
+            lock (_lock) { _dirtyFreq = _dirtyGain = _dirtyPpm = _dirtyBias = true; _centerHz = 0; }
+            _stop = false;
+            _thread = new System.Threading.Thread(Run) { IsBackground = true, Name = "RTL-SDR", Priority = System.Threading.ThreadPriority.AboveNormal };
+            _thread.Start();
+            return null;
+        }
+
+        public void Stop()
+        {
+            var t = _thread;
+            if (t == null) return;
+            _stop = true;
+            try { t.Join(2000); } catch (Exception) { }
+            _thread = null;
+            Close();
+        }
+
+        private void Close()
+        {
+            if (_dev == IntPtr.Zero) return;
+            try
+            {
+                if (_bias) RtlNative.rtlsdr_set_bias_tee(_dev, 0);
+                RtlNative.rtlsdr_close(_dev);
+            }
+            catch (Exception) { }
+            _dev = IntPtr.Zero;
+        }
+
+        public void SetFrequency(long hz, string mode)
+        {
+            lock (_lock) { _tunedHz = hz; _mode = mode; _dirtyFreq = true; }
+        }
+
+        public void SetGain(int tenthsDb) { lock (_lock) { _gain = tenthsDb; _dirtyGain = true; } }
+        public void SetPpm(int ppm) { lock (_lock) { _ppm = ppm; _dirtyPpm = true; } }
+        public void SetBias(bool on) { lock (_lock) { _bias = on; _dirtyBias = true; } }
+
+        // Middenfrequentie van de dongel: alleen verzetten als de afgestemde frequentie buiten beeld raakt.
+        public static long ChooseCenter(long tuned, long center)
+        {
+            long d = tuned - center;
+            if (center > 0 && Math.Abs(d) >= 20000 && Math.Abs(d) <= 430000) return center;
+            return tuned + OffsetHz;
+        }
+
+        private void ApplyPending()
+        {
+            long tuned; string mode; bool df, dg, dp, db; int gain, ppm; bool bias;
+            lock (_lock)
+            {
+                tuned = _tunedHz; mode = _mode; gain = _gain; ppm = _ppm; bias = _bias;
+                df = _dirtyFreq; dg = _dirtyGain; dp = _dirtyPpm; db = _dirtyBias;
+                _dirtyFreq = _dirtyGain = _dirtyPpm = _dirtyBias = false;
+            }
+            if (dp)
+            {
+                RtlNative.rtlsdr_set_freq_correction(_dev, ppm);   // -2 = al zo ingesteld
+                _centerHz = 0;                                      // opnieuw afstemmen
+                df = true;
+            }
+            if (db) RtlNative.rtlsdr_set_bias_tee(_dev, bias ? 1 : 0);
+            if (dg)
+            {
+                if (gain < 0 || _gains.Length == 0)
+                {
+                    RtlNative.rtlsdr_set_tuner_gain_mode(_dev, 0);
+                    ActualGain = -1;
+                }
+                else
+                {
+                    int best = _gains[0];
+                    foreach (int g in _gains) if (Math.Abs(g - gain) < Math.Abs(best - gain)) best = g;
+                    RtlNative.rtlsdr_set_tuner_gain_mode(_dev, 1);
+                    RtlNative.rtlsdr_set_tuner_gain(_dev, best);
+                    ActualGain = best;
+                }
+            }
+            if (df)
+            {
+                long c = ChooseCenter(tuned, _centerHz);
+                if (c != _centerHz)
+                {
+                    int r = RtlNative.rtlsdr_set_center_freq(_dev, (uint)c);
+                    System.Threading.Interlocked.Exchange(ref _centerHz, c);
+                    DirectSampling = RtlNative.rtlsdr_get_direct_sampling(_dev) > 0;
+                    if (r < 0) { var f = Failed; if (f != null) f("De dongel kan niet afstemmen op " + (c / 1000) + " kHz (fout " + r + ")."); }
+                }
+                _dsp.SetTune(tuned - c, mode);
+            }
+        }
+
+        private void Run()
+        {
+            var buf = new byte[ReadLen];
+            var audio = new short[ReadLen / 2 / 20 + 16];
+            try
+            {
+                ApplyPending();
+                RtlNative.rtlsdr_reset_buffer(_dev);
+                int errors = 0;
+                while (!_stop)
+                {
+                    ApplyPending();
+                    int got;
+                    int r = RtlNative.rtlsdr_read_sync(_dev, buf, ReadLen, out got);
+                    if (r < 0 || got <= 0)
+                    {
+                        if (++errors >= 5) { var f = Failed; if (f != null) f("De verbinding met de dongel is verbroken (fout " + r + "). Is hij losgetrokken?"); return; }
+                        System.Threading.Thread.Sleep(50);
+                        continue;
+                    }
+                    errors = 0;
+                    int n = _dsp.Process(buf, got, audio);
+                    var a = Audio;
+                    if (a != null && n > 0)
+                    {
+                        var copy = new short[n];
+                        Array.Copy(audio, copy, n);
+                        a(copy, n);
+                    }
+                    var line = _dsp.TakeSpectrum();
+                    var sp = Spectrum;
+                    if (line != null && sp != null)
+                    {
+                        long tuned;
+                        lock (_lock) tuned = _tunedHz;
+                        sp(CenterHz, tuned, line);
+                    }
+                    var lv = Level;
+                    if (lv != null) lv(EstimateDbm(_dsp.LastDbfs));
+                }
+            }
+            catch (Exception ex)
+            {
+                var f = Failed;
+                if (f != null) f("Fout bij het uitlezen van de dongel: " + ex.Message);
+            }
+        }
+
+        // Ruwe schatting van de signaalsterkte in dBm (de dongel is niet geijkt).
+        private double EstimateDbm(double dbfs)
+        {
+            double g = DirectSampling ? 0 : (ActualGain < 0 ? 30 : ActualGain / 10.0);
+            return dbfs - g - 10;
+        }
+    }
+
     public class MainForm : Form
     {
         // Standaard: WebSDR Twente. In het tabblad Opties kan de gebruiker een ander adres invullen.
@@ -2338,7 +3043,14 @@ namespace SdrTwente
         private string _sdrUrl = LoadSdrUrl();
         private string BaseUrl { get { return _sdrUrl; } }
         private bool IsDefaultSdr { get { return string.Equals(_sdrUrl, DefaultUrl, StringComparison.OrdinalIgnoreCase); } }
-        private string SdrName { get { return IsDefaultSdr ? "WebSDR Twente" : SdrHost(_sdrUrl); } }
+        private string SdrName
+        {
+            get
+            {
+                if (_usbMode) return _usbModel.Length > 0 ? _usbModel : "USB-dongel (RTL-SDR)";
+                return IsDefaultSdr ? "WebSDR Twente" : SdrHost(_sdrUrl);
+            }
+        }
         private ComboBox _tbSdrUrl;
         private const int MemoryCount = 40;
         private static readonly CultureInfo Inv = Util.Inv;
@@ -2459,6 +3171,25 @@ namespace SdrTwente
         private DateTime _lastUserChange = DateTime.MinValue;
         private string _currentMode = "am";
 
+        // USB-dongel (RTL-SDR Blog V3 / V4): bron van de ontvangst naast de WebSDR
+        private bool _usbMode;
+        private UsbReceiver _usb;
+        private int _usbGain = -1;          // tienden van dB, -1 = automatisch
+        private int _usbPpm;
+        private bool _usbBias;
+        private volatile float _usbDbm = float.NaN;
+        private long _usbLastCenter;
+        private string _usbModel = "";
+        private RadioButton _rbSrcWeb;
+        private RadioButton _rbSrcUsb;
+        private Label _lblUsb;
+        private ComboBox _cmbUsbGain;
+        private NumericUpDown _numUsbPpm;
+        private CheckBox _chkUsbBias;
+        private bool _usbLoading;
+        // versterkingsstappen van de R820T/R828D-tuner (tienden van dB); na koppelen die van de dongel zelf
+        private int[] _usbGains = { 0, 9, 14, 27, 37, 77, 87, 125, 144, 157, 166, 197, 207, 229, 254, 280, 297, 328, 338, 364, 372, 386, 402, 421, 434, 439, 445, 480, 496 };
+
         public MainForm()
         {
             Text = AppInfo.Title;
@@ -2474,6 +3205,7 @@ namespace SdrTwente
 
             BuildUi();
             LoadSettings();
+            LoadUsbSettings();
             UpdateSquelchLabel();
             LoadMemories();
             LoadAudioSettings();
@@ -2546,6 +3278,8 @@ namespace SdrTwente
             FormClosing += (s, e) =>
             {
                 if (_recording) FinishRecording(false);
+                StopUsb();
+                SaveUsbSettings();
                 SaveSettings();
                 SaveAudioSettings();
                 SaveMemories();
@@ -3107,7 +3841,15 @@ namespace SdrTwente
 
             // -- tabblad Opties -------------------------------------------
             var oPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(6), AutoScroll = true };
-            oPanel.Controls.Add(new Label { Text = "Adres van de SDR-ontvanger:", AutoSize = true, ForeColor = Color.Gainsboro, Margin = new Padding(3, 2, 0, 2) });
+            oPanel.Controls.Add(MakeHeader("Bron van de ontvangst"));
+            _rbSrcWeb = new RadioButton { Text = "WebSDR (adres hieronder)", Width = 284, Height = 22, ForeColor = Color.Gainsboro, Checked = true };
+            _rbSrcUsb = new RadioButton { Text = "USB-dongel (RTL-SDR Blog V3 / V4)", Width = 284, Height = 22, ForeColor = Color.Gainsboro };
+            _rbSrcUsb.CheckedChanged += (s, e) => { if (!_usbLoading) SetSource(_rbSrcUsb.Checked); };
+            _tips.SetToolTip(_rbSrcWeb, "Luisteren via een WebSDR op internet (standaard WebSDR Twente).");
+            _tips.SetToolTip(_rbSrcUsb, "Luisteren met een eigen RTL-SDR-dongel in een USB-poort van deze computer.");
+            oPanel.Controls.Add(_rbSrcWeb);
+            oPanel.Controls.Add(_rbSrcUsb);
+            oPanel.Controls.Add(new Label { Text = "Adres van de SDR-ontvanger:", AutoSize = true, ForeColor = Color.Gainsboro, Margin = new Padding(3, 6, 0, 2) });
             var urlBox = new FlowLayoutPanel { Width = 284, Height = 26, Margin = new Padding(0), WrapContents = false };
             _tbSdrUrl = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Width = 252, Margin = new Padding(0, 1, 4, 0), MaxDropDownItems = 15 };
             FillSdrUrlList(true);
@@ -3136,6 +3878,7 @@ namespace SdrTwente
             btnUrlDefault.Click += (s, e) => ApplySdrUrl(DefaultUrl);
             urlRow.Controls.Add(btnUrlDefault);
             oPanel.Controls.Add(urlRow);
+            BuildUsbOptions(oPanel);
             _chkMute = new CheckBox { Text = "Geluid dempen (mute)", Width = 284, ForeColor = Color.Gainsboro };
             _chkMute.CheckedChanged += (s, e) => { if (_webReady) _web.CoreWebView2.IsMuted = _chkMute.Checked; };
             oPanel.Controls.Add(_chkMute);
@@ -3626,11 +4369,16 @@ namespace SdrTwente
 
             if (_receiverOn)
             {
+                if (_usbMode && !StartUsb())
+                {
+                    _receiverOn = false;
+                    return;
+                }
                 _btnPower.Text = "\u25A0  Ontvanger UIT";
                 _btnPower.BackColor = Color.FromArgb(170, 50, 50);
-                SetStatus("Verbinden met " + BaseUrl + " ...");
+                SetStatus(_usbMode ? SdrName + " starten..." : "Verbinden met " + BaseUrl + " ...");
                 NavigateTuned();
-                _pollTimer.Start();
+                if (!_usbMode) _pollTimer.Start();
             }
             else
             {
@@ -3639,6 +4387,7 @@ namespace SdrTwente
                 _btnPower.Text = "\u25B6  Ontvanger AAN";
                 _btnPower.BackColor = Color.FromArgb(40, 140, 70);
                 if (_recording) FinishRecording(true);
+                StopUsb();
                 try { _web.ZoomFactor = 1.0; } catch (Exception) { }
                 _web.CoreWebView2.NavigateToString(IdleHtml(SdrName));
                 SetStatus("Ontvanger staat uit.");
@@ -3748,6 +4497,12 @@ namespace SdrTwente
         private async Task ApplyCropAsync()
         {
             if (!_webReady || !_pageLoaded) return;
+            if (_usbMode)
+            {
+                // eigen pagina: niets bij te snijden
+                try { _web.ZoomFactor = 1.0; } catch (Exception) { }
+                return;
+            }
             if (!_chkCrop.Checked)
             {
                 await RunJsAsync("window.__sdrCrop ? window.__sdrCrop(false) : 'noscript'");
@@ -3972,6 +4727,18 @@ namespace SdrTwente
             catch (Exception) { return; }
             if (m == null) return;
 
+            if (m.StartsWith("usbtune:"))
+            {
+                decimal khz;
+                if (_usbMode && decimal.TryParse(m.Substring(8), NumberStyles.Float, Inv, out khz))
+                    SetFrequencyAndSchedule(khz);
+                return;
+            }
+            if (m == "usbready")
+            {
+                SendUsbInfo();
+                return;
+            }
             if (m.StartsWith("notch:"))
             {
                 OnAutoNotch(m.Substring(6));
@@ -4098,6 +4865,13 @@ namespace SdrTwente
 
         private void NavigateTuned()
         {
+            if (_usbMode)
+            {
+                string page = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "usb-sdr.html");
+                if (File.Exists(page)) _web.CoreWebView2.Navigate(new Uri(page).AbsoluteUri);
+                else _web.CoreWebView2.NavigateToString(IdleHtml("Het bestand usb-sdr.html ontbreekt. Voer de installatie opnieuw uit."));
+                return;
+            }
             _web.CoreWebView2.Navigate(BaseUrl + "?tune=" + FreqString() + _currentMode);
         }
 
@@ -4105,6 +4879,14 @@ namespace SdrTwente
         {
             UpdateDisplay();
             if (!_receiverOn || !_webReady) return;
+
+            if (_usbMode)
+            {
+                if (_usb != null) _usb.SetFrequency(CurrentHz, _currentMode);
+                SendUsbInfo();
+                SetStatus("Afgestemd op " + FreqString() + " kHz " + Util.ModeLabel(_currentMode) + " (" + SdrName + ").");
+                return;
+            }
 
             if (!_pageLoaded)
             {
@@ -4138,6 +4920,12 @@ namespace SdrTwente
             bool on = _receiverOn && _pageLoaded && _webReady;
             _smeter.Active = _receiverOn;
             if (!on) return;
+            if (_usbMode)
+            {
+                float d = _usbDbm;
+                if (float.IsNaN(d)) _smeter.SetNoValue(); else _smeter.SetDbm(d);
+                return;
+            }
             string r = await RunJsAsync("window.__sdrSmeter ? window.__sdrSmeter() : 'noscript'");
             double dbm;
             if (r != null && double.TryParse(r, NumberStyles.Float, Inv, out dbm) && dbm > -200 && dbm < 50)
@@ -4148,7 +4936,7 @@ namespace SdrTwente
 
         private async Task PollPageAsync()
         {
-            if (!_receiverOn || !_pageLoaded || !_webReady) return;
+            if (!_receiverOn || !_pageLoaded || !_webReady || _usbMode) return;
             if (_numFreq.Focused || _tuneTimer.Enabled) return;
             if ((DateTime.Now - _lastUserChange).TotalMilliseconds < 1500) return;
 
@@ -4229,6 +5017,352 @@ namespace SdrTwente
         private void SetStatus(string text)
         {
             _lblStatus.Text = text;
+        }
+
+        // ------------------------------------------------------------------
+        // USB-dongel (RTL-SDR Blog V3 / V4)
+        // ------------------------------------------------------------------
+        private long CurrentHz { get { return (long)Math.Round(_numFreq.Value * 1000m); } }
+
+        private void BuildUsbOptions(FlowLayoutPanel oPanel)
+        {
+            oPanel.Controls.Add(MakeHeader("USB-dongel (RTL-SDR Blog V3 / V4)"));
+            var btnUsb = MakeButton("USB-dongel koppelen", 284);
+            btnUsb.Margin = new Padding(0, 0, 0, 2);
+            btnUsb.Click += (s, e) => ConnectUsb();
+            _tips.SetToolTip(btnUsb, "Zoekt een RTL-SDR-dongel in een USB-poort en schakelt de ontvangst over naar de dongel.\nTerug naar de WebSDR: kies hierboven WebSDR, of kies een adres.");
+            oPanel.Controls.Add(btnUsb);
+            _lblUsb = new Label
+            {
+                Width = 284, Height = 32, ForeColor = Color.Gray, Font = new Font("Segoe UI", 8.5f),
+                Text = _usbModel.Length > 0 ? "Laatst gebruikt: " + _usbModel + "." : "Nog niet gekoppeld.",
+            };
+            oPanel.Controls.Add(_lblUsb);
+
+            var gainRow = new FlowLayoutPanel { Width = 284, Height = 28, Margin = new Padding(0), WrapContents = false };
+            gainRow.Controls.Add(new Label { Text = "Versterking:", Width = 110, Height = 22, ForeColor = Color.Gainsboro, TextAlign = ContentAlignment.MiddleLeft });
+            _cmbUsbGain = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150, MaxDropDownItems = 20 };
+            _cmbUsbGain.SelectedIndexChanged += (s, e) =>
+            {
+                if (_usbLoading) return;
+                int i = _cmbUsbGain.SelectedIndex;
+                _usbGain = i <= 0 ? -1 : _usbGains[i - 1];
+                if (_usb != null) _usb.SetGain(_usbGain);
+                SaveUsbSettings();
+                SendUsbInfo();
+            };
+            _tips.SetToolTip(_cmbUsbGain, "Versterking van de tuner. Begin rond 30 dB; bij een lange antenne of veel storing lager.\nBij de V3 onder 24 MHz (direct sampling) heeft dit geen invloed.");
+            gainRow.Controls.Add(_cmbUsbGain);
+            oPanel.Controls.Add(gainRow);
+            FillUsbGains();
+
+            var ppmRow = new FlowLayoutPanel { Width = 284, Height = 28, Margin = new Padding(0), WrapContents = false };
+            ppmRow.Controls.Add(new Label { Text = "Correctie (ppm):", Width = 110, Height = 22, ForeColor = Color.Gainsboro, TextAlign = ContentAlignment.MiddleLeft });
+            _numUsbPpm = new NumericUpDown { Minimum = -200, Maximum = 200, Value = Math.Max(-200, Math.Min(200, _usbPpm)), Width = 60 };
+            _numUsbPpm.ValueChanged += (s, e) =>
+            {
+                if (_usbLoading) return;
+                _usbPpm = (int)_numUsbPpm.Value;
+                if (_usb != null) _usb.SetPpm(_usbPpm);
+                SaveUsbSettings();
+            };
+            _tips.SetToolTip(_numUsbPpm, "Frequentiecorrectie van het kristal. De V3 en V4 hebben een nauwkeurig kristal (TCXO): meestal 0 laten.");
+            ppmRow.Controls.Add(_numUsbPpm);
+            oPanel.Controls.Add(ppmRow);
+
+            _chkUsbBias = new CheckBox { Text = "Bias-tee aan (4,5 V op de antenne-ingang)", Width = 284, ForeColor = Color.Gainsboro, Checked = _usbBias };
+            _chkUsbBias.CheckedChanged += (s, e) =>
+            {
+                if (_usbLoading) return;
+                if (_chkUsbBias.Checked &&
+                    MessageBox.Show(this,
+                        "De bias-tee zet 4,5 volt op de antenne-ingang, voor een actieve antenne of voorversterker.\n\n" +
+                        "Zet hem alleen aan als je antenne daarom vraagt. Bij een antenne die gelijkstroom kortsluit " +
+                        "(bijvoorbeeld een gesloten loop of een balun met een spoel) kan de dongel warm worden.\n\nBias-tee aanzetten?",
+                        "Bias-tee", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                {
+                    _usbLoading = true;
+                    _chkUsbBias.Checked = false;
+                    _usbLoading = false;
+                    return;
+                }
+                _usbBias = _chkUsbBias.Checked;
+                if (_usb != null) _usb.SetBias(_usbBias);
+                SaveUsbSettings();
+            };
+            oPanel.Controls.Add(_chkUsbBias);
+            oPanel.Controls.Add(new Label
+            {
+                Text = "Eenmalig nodig: de WinUSB-driver met Zadig (zie Help, F1).",
+                Width = 284, Height = 30, ForeColor = Color.Gray, Font = new Font("Segoe UI", 8f), Margin = new Padding(0, 2, 0, 8),
+            });
+            SyncSourceButtons();
+        }
+
+        private void FillUsbGains()
+        {
+            if (_cmbUsbGain == null) return;
+            _usbLoading = true;
+            _cmbUsbGain.Items.Clear();
+            _cmbUsbGain.Items.Add("Automatisch");
+            int sel = 0;
+            for (int i = 0; i < _usbGains.Length; i++)
+            {
+                _cmbUsbGain.Items.Add((_usbGains[i] / 10.0).ToString("0.0", Inv) + " dB");
+                // dichtstbijzijnde stap bij de bewaarde versterking
+                if (_usbGain >= 0 && (sel == 0 || Math.Abs(_usbGains[i] - _usbGain) < Math.Abs(_usbGains[sel - 1] - _usbGain))) sel = i + 1;
+            }
+            _cmbUsbGain.SelectedIndex = sel;
+            if (sel > 0) _usbGain = _usbGains[sel - 1];
+            _usbLoading = false;
+        }
+
+        private void SyncSourceButtons()
+        {
+            if (_rbSrcUsb == null) return;
+            _usbLoading = true;
+            _rbSrcUsb.Checked = _usbMode;
+            _rbSrcWeb.Checked = !_usbMode;
+            _usbLoading = false;
+        }
+
+        // Schakelt tussen WebSDR en USB-dongel. Staat de ontvanger aan, dan gaat hij met de nieuwe bron verder.
+        private void SetSource(bool usb)
+        {
+            if (usb == _usbMode) { SyncSourceButtons(); return; }
+            bool wasOn = _receiverOn;
+            if (wasOn) TogglePower();
+            _usbMode = usb;
+            SyncSourceButtons();
+            SaveUsbSettings();
+            if (wasOn)
+            {
+                TogglePower();
+                if (!_receiverOn && usb)
+                {
+                    // dongel startte niet: terug naar de WebSDR
+                    _usbMode = false;
+                    SyncSourceButtons();
+                    SaveUsbSettings();
+                    TogglePower();
+                }
+            }
+            else if (_webReady)
+            {
+                _web.CoreWebView2.NavigateToString(IdleHtml(SdrName));
+                SetStatus(_usbMode
+                    ? "Bron: USB-dongel. Druk op Ontvanger AAN om te luisteren."
+                    : "Bron: WebSDR (" + BaseUrl + "). Druk op Ontvanger AAN om te luisteren.");
+            }
+        }
+
+        // Knop "USB-dongel koppelen": dongel zoeken, tonen wat er gevonden is en overschakelen.
+        private void ConnectUsb()
+        {
+            UsbDongleInfo info;
+            if (_usb != null && _usb.Running)
+            {
+                info = new UsbDongleInfo { Model = _usb.Model, Tuner = _usb.Tuner };
+            }
+            else
+            {
+                Cursor = Cursors.WaitCursor;
+                try { info = UsbReceiver.Probe(); }
+                finally { Cursor = Cursors.Default; }
+            }
+            if (info.Error != null)
+            {
+                _lblUsb.Text = "Niet gekoppeld: dongel niet gevonden of niet te openen.";
+                _lblUsb.ForeColor = Color.FromArgb(230, 130, 90);
+                SetStatus("USB-dongel niet gekoppeld.");
+                MessageBox.Show(this, info.Error, "USB-dongel", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            _usbModel = info.Model;
+            if (info.Gains.Length > 0)
+            {
+                _usbGains = info.Gains;
+                FillUsbGains();
+            }
+            _lblUsb.Text = "Gekoppeld: " + info.Model + " (tuner " + info.Tuner + ").";
+            _lblUsb.ForeColor = Color.FromArgb(80, 255, 120);
+            SaveUsbSettings();
+            if (!_usbMode) SetSource(true);
+            if (!_receiverOn) TogglePower();
+            if (_receiverOn && _usbMode) SetStatus("Gekoppeld met " + info.Model + ". Je luistert nu via de USB-dongel.");
+        }
+
+        private bool StartUsb()
+        {
+            if (_usb == null)
+            {
+                _usb = new UsbReceiver();
+                _usb.Audio += OnUsbAudio;
+                _usb.Spectrum += OnUsbSpectrum;
+                _usb.Level += d => { _usbDbm = (float)d; };
+                _usb.Failed += msg =>
+                {
+                    try { BeginInvoke(new Action(() => OnUsbFailed(msg))); } catch (Exception) { }
+                };
+            }
+            _usb.SetGain(_usbGain);
+            _usb.SetPpm(_usbPpm);
+            _usb.SetBias(_usbBias);
+            _usb.SetFrequency(CurrentHz, _currentMode);
+            Cursor = Cursors.WaitCursor;
+            string err;
+            try { err = _usb.Start(); }
+            finally { Cursor = Cursors.Default; }
+            if (err != null)
+            {
+                if (_lblUsb != null)
+                {
+                    _lblUsb.Text = "Niet gekoppeld: dongel niet gevonden of niet te openen.";
+                    _lblUsb.ForeColor = Color.FromArgb(230, 130, 90);
+                }
+                SetStatus("USB-dongel kon niet worden gestart.");
+                MessageBox.Show(this, err, "USB-dongel", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+            _usbModel = _usb.Model;
+            _usbLastCenter = 0;
+            if (_lblUsb != null)
+            {
+                _lblUsb.Text = "Gekoppeld: " + _usb.Model + " (tuner " + _usb.Tuner + ").";
+                _lblUsb.ForeColor = Color.FromArgb(80, 255, 120);
+            }
+            return true;
+        }
+
+        private void StopUsb()
+        {
+            if (_usb != null) _usb.Stop();
+            _usbDbm = float.NaN;
+        }
+
+        private void OnUsbFailed(string msg)
+        {
+            if (_receiverOn && _usbMode) TogglePower();
+            if (_lblUsb != null)
+            {
+                _lblUsb.Text = "Verbinding met de dongel verbroken.";
+                _lblUsb.ForeColor = Color.FromArgb(230, 130, 90);
+            }
+            SetStatus(msg);
+            MessageBox.Show(this, msg, "USB-dongel", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+
+        // geluid (uit de leesthread) -> pagina
+        private void OnUsbAudio(short[] a, int n)
+        {
+            if (!_pageLoaded) return;
+            var b = new byte[n * 2];
+            Buffer.BlockCopy(a, 0, b, 0, n * 2);
+            PostUsb("a:" + Convert.ToBase64String(b));
+        }
+
+        // watervallijn (uit de leesthread) -> pagina, plus signaalsterkte voor de squelch
+        private void OnUsbSpectrum(long center, long tuned, byte[] line)
+        {
+            if (!_pageLoaded) return;
+            PostUsb("w:" + center.ToString(Inv) + ":" + tuned.ToString(Inv) + ":" + Convert.ToBase64String(line));
+            float d = _usbDbm;
+            if (!float.IsNaN(d)) PostUsb("m:" + d.ToString("0.0", Inv));
+            if (center != _usbLastCenter)
+            {
+                _usbLastCenter = center;
+                try { BeginInvoke(new Action(SendUsbInfo)); } catch (Exception) { }
+            }
+        }
+
+        private void PostUsb(string msg)
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+            try
+            {
+                BeginInvoke(new Action(() =>
+                {
+                    try { if (_webReady && _pageLoaded && _usbMode) _web.CoreWebView2.PostWebMessageAsString(msg); }
+                    catch (Exception) { }
+                }));
+            }
+            catch (Exception) { }
+        }
+
+        private static void UsbPassBand(string mode, out int width, out int shift)
+        {
+            switch (mode)
+            {
+                case "usb": width = 2500; shift = 1550; break;
+                case "lsb": width = 2500; shift = -1550; break;
+                case "cw": width = 500; shift = 0; break;
+                case "fm": width = 12000; shift = 0; break;
+                default: width = 9000; shift = 0; break;
+            }
+        }
+
+        // informatieregel en doorlaatband op de pagina bijwerken
+        private void SendUsbInfo()
+        {
+            if (!_usbMode || !_pageLoaded || !_webReady) return;
+            string g = _usbGain < 0 ? "automatisch" : (_usbGain / 10.0).ToString("0.0", Inv) + " dB";
+            bool ds = _usb != null && _usb.DirectSampling;
+            int w, sh;
+            UsbPassBand(_currentMode, out w, out sh);
+            try
+            {
+                _web.CoreWebView2.PostWebMessageAsString("i:" + SdrName + "  |  " + FreqString() + " kHz " + Util.ModeLabel(_currentMode) +
+                    "  |  versterking " + (ds ? "n.v.t. (direct sampling)" : g) + "  |  klik in de waterval om af te stemmen");
+                _web.CoreWebView2.PostWebMessageAsString("f:" + w.ToString(Inv) + ":" + sh.ToString(Inv));
+            }
+            catch (Exception) { }
+        }
+
+        private static string UsbFile { get { return Path.Combine(Util.DataDir, "usb-dongel.txt"); } }
+
+        private void LoadUsbSettings()
+        {
+            try
+            {
+                if (!File.Exists(UsbFile)) return;
+                foreach (var line in File.ReadAllLines(UsbFile))
+                {
+                    int k = line.IndexOf('=');
+                    if (k <= 0) continue;
+                    string key = line.Substring(0, k).Trim(), v = line.Substring(k + 1).Trim();
+                    int n;
+                    if (key == "bron") _usbMode = v == "usb";
+                    else if (key == "gain" && int.TryParse(v, NumberStyles.Integer, Inv, out n)) _usbGain = n;
+                    else if (key == "ppm" && int.TryParse(v, NumberStyles.Integer, Inv, out n)) _usbPpm = Math.Max(-200, Math.Min(200, n));
+                    else if (key == "bias") _usbBias = v == "1";
+                    else if (key == "model") _usbModel = v;
+                }
+            }
+            catch (Exception) { }
+            _usbLoading = true;
+            if (_numUsbPpm != null) _numUsbPpm.Value = _usbPpm;
+            if (_chkUsbBias != null) _chkUsbBias.Checked = _usbBias;
+            _usbLoading = false;
+            if (_lblUsb != null && _usbModel.Length > 0) _lblUsb.Text = "Laatst gebruikt: " + _usbModel + ".";
+            FillUsbGains();
+            SyncSourceButtons();
+        }
+
+        private void SaveUsbSettings()
+        {
+            try
+            {
+                Directory.CreateDirectory(Util.DataDir);
+                File.WriteAllLines(UsbFile, new[]
+                {
+                    "bron=" + (_usbMode ? "usb" : "web"),
+                    "gain=" + _usbGain.ToString(Inv),
+                    "ppm=" + _usbPpm.ToString(Inv),
+                    "bias=" + (_usbBias ? "1" : "0"),
+                    "model=" + _usbModel,
+                });
+            }
+            catch (Exception) { }
         }
 
         private static string IdleHtml(string name)
@@ -4380,7 +5514,11 @@ namespace SdrTwente
             }
             RememberSdrUrl(u);
             _tbSdrUrl.Text = u;
-            if (string.Equals(u, _sdrUrl, StringComparison.OrdinalIgnoreCase)) return;
+            if (string.Equals(u, _sdrUrl, StringComparison.OrdinalIgnoreCase))
+            {
+                if (_usbMode) SetSource(false);   // zelfde adres gekozen: terug naar de WebSDR
+                return;
+            }
             _sdrUrl = u;
             try
             {
@@ -4389,6 +5527,11 @@ namespace SdrTwente
                 else File.WriteAllText(SdrUrlFile, "url=" + _sdrUrl);
             }
             catch (Exception) { }
+            if (_usbMode)
+            {
+                SetSource(false);                 // ander adres gekozen: terug naar de WebSDR
+                return;
+            }
             if (!_webReady) return;
             if (_receiverOn)
             {

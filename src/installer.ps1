@@ -145,6 +145,25 @@ try {
     [IO.File]::WriteAllText((Join-Path $Dest 'rtty.html'), $RttyHtml, (New-Object Text.UTF8Encoding($false)))
     [IO.File]::WriteAllText((Join-Path $Dest 'fax.js'), $FaxJs, (New-Object Text.UTF8Encoding($false)))
     [IO.File]::WriteAllText((Join-Path $Dest 'fax.html'), $FaxHtml, (New-Object Text.UTF8Encoding($false)))
+    [IO.File]::WriteAllText((Join-Path $Dest 'usb-sdr.html'), $UsbHtml, (New-Object Text.UTF8Encoding($false)))
+
+    # Driver voor de USB-dongel (RTL-SDR Blog V3/V4): rtlsdr.dll uit de release van RTL-SDR Blog.
+    # Lukt dit niet, dan werkt de ontvangst via WebSDR gewoon; alleen de USB-dongel dan niet.
+    try {
+        $rz = Join-Path $Tmp 'rtlsdr-blog.zip'
+        Download 'https://github.com/rtlsdrblog/rtl-sdr-blog/releases/latest/download/Release.zip' $rz
+        $rd = Join-Path $Tmp 'rtlsdr-blog'
+        Expand-Archive -Path $rz -DestinationPath $rd -Force
+        $sub = 'x86'
+        if ([Environment]::Is64BitOperatingSystem) { $sub = 'x64' }
+        $rdll = Get-ChildItem -Path $rd -Recurse -Filter 'rtlsdr.dll' | Where-Object { $_.Directory.Name -eq $sub } | Select-Object -First 1
+        if (-not $rdll) { throw 'rtlsdr.dll niet gevonden in het pakket' }
+        Copy-Item $rdll.FullName (Join-Path $Dest 'rtlsdr.dll') -Force
+        Unblock-File (Join-Path $Dest 'rtlsdr.dll') -ErrorAction SilentlyContinue
+        Ok "Driver voor de USB-dongel geplaatst (RTL-SDR Blog, $sub)."
+    } catch {
+        Write-Host ('   LET OP: de driver voor de USB-dongel kon niet worden gedownload (' + $_.Exception.Message + '). Ontvangst via WebSDR werkt gewoon.') -ForegroundColor Yellow
+    }
     $lameOk = $false
     foreach ($u in 'https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js', 'https://unpkg.com/lamejs@1.2.1/lame.min.js') {
         try {

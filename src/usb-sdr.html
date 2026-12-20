@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>USB-dongel</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; background: #0b0d12; color: #ccc; font-family: 'Segoe UI', sans-serif; overflow: hidden; }
+  #info { position: absolute; left: 0; right: 0; top: 0; height: 20px; line-height: 20px; padding: 0 8px; font-size: 12px; background: #161a22; color: #9fd; white-space: nowrap; overflow: hidden; }
+  #scale { position: absolute; left: 0; top: 20px; cursor: crosshair; }
+  #wf { position: absolute; left: 0; top: 48px; cursor: crosshair; }
+  #msg { position: absolute; left: 0; right: 0; top: 45%; text-align: center; color: #777; font-size: 14px; }
+</style>
+</head>
+<body>
+<div id="info">USB-dongel</div>
+<canvas id="scale"></canvas>
+<canvas id="wf"></canvas>
+<div id="msg">Wachten op de dongel...</div>
+<script>
+(function () {
+  'use strict';
+  var RATE = 48000;
+  var info = document.getElementById('info'), msg = document.getElementById('msg');
+  var sc = document.getElementById('scale'), wf = document.getElementById('wf');
+  var sctx = sc.getContext('2d'), wctx = wf.getContext('2d');
+  var center = 0, tuned = 0, span = 960000, bw = 9000, shift = 0;
+  var lastDbm = null, lastDbmTime = 0;
+  var floor = -100, haveFloor = false;
+  var wfSized = false;
+
+  function post(m) { try { window.chrome.webview.postMessage(m); } catch (e) { } }
+
+  // ---------------------------------------------------------------
+  // Geluid: ringbuffer, afgespeeld via Web Audio. De verbinding naar de
+  // luidspreker loopt via sdr-helpers.js, zodat opname, squelch, notch en
+  // de decoders net zo werken als bij een WebSDR.
+  // ---------------------------------------------------------------
+  var ctx = null, proc = null, gain = null;
+  var ring = new Float32Array(RATE * 2), rd = 0, wr = 0, filled = 0, playing = false;
+  var START = RATE * 0.15, MAX = RATE * 0.5;
+
+  function startAudio() {
+    if (ctx) return;
+    try { ctx = new AudioContext({ sampleRate: RATE }); } catch (e) { ctx = new AudioContext(); }
+    proc = ctx.createScriptProcessor(2048, 1, 1);
+    gain = ctx.createGain();
+    proc.onaudioprocess = function (ev) {
+      var out = ev.outputBuffer.getChannelData(0), n = out.length, ratio = RATE / ctx.sampleRate, i;
+      if (!playing && filled >= START) playing = true;
+      if (!playing) { for (i = 0; i < n; i++) out[i] = 0; return; }
+      if (ratio === 1) {
+        for (i = 0; i < n; i++) {
+          if (filled > 0) { out[i] = ring[rd]; rd = (rd + 1) % ring.length; filled--; }
+          else { out[i] = 0; playing = false; }
+        }
+      } else {
+        // andere samplefrequentie van de geluidskaart: eenvoudig herbemonsteren
+        var pos = 0;
+        for (i = 0; i < n; i++) {
+          var k = Math.floor(pos);
+          if (k < filled) out[i] = ring[(rd + k) % ring.length]; else { out[i] = 0; playing = false; }
+          pos += ratio;
+        }
+        var used = Math.min(filled, Math.floor(pos));
+        rd = (rd + used) % ring.length; filled -= used;
+      }
+    };
+    proc.connect(gain);
+    gain.connect(ctx.destination);
+    if (ctx.state === 'suspended') ctx.resume();
+  }
+  document.addEventListener('click', function () { if (ctx && ctx.state === 'suspended') ctx.resume(); });
+
+  function pushAudio(b64) {
+    startAudio();
+    var s = atob(b64), n = s.length >> 1, i;
+    for (i = 0; i < n; i++) {
+      var v = s.charCodeAt(2 * i) | (s.charCodeAt(2 * i + 1) << 8);
+      if (v >= 32768) v -= 65536;
+      ring[wr] = v / 32768; wr = (wr + 1) % ring.length;
+    }
+    filled += n;
+    // te veel achterstand (klok van de dongel loopt iets voor): oudste geluid overslaan
+    if (filled > MAX) { var drop = filled - START; rd = (rd + drop) % ring.length; filled -= drop; }
+  }
+
+  // ---------------------------------------------------------------
+  // S-meter voor de squelch van sdr-helpers.js
+  // ---------------------------------------------------------------
+  window.__sdrSmeter = function () {
+    if (lastDbm === null || Date.now() - lastDbmTime > 2000) return 'none';
+    return lastDbm.toFixed(1);
+  };
+
+  // ---------------------------------------------------------------
+  // Waterval en schaal
+  // ---------------------------------------------------------------
+  var PAL = (function () {
+    var stops = [[0, 0, 0, 0], [0.25, 0, 0, 140], [0.45, 0, 120, 200], [0.65, 0, 220, 120], [0.82, 240, 230, 0], [1, 255, 40, 20]];
+    var p = new Uint8ClampedArray(256 * 3);
+    for (var i = 0; i < 256; i++) {
+      var x = i / 255, j = 0;
+      while (j < stops.length - 2 && x > stops[j + 1][0]) j++;
+      var a = stops[j], b = stops[j + 1], t = (x - a[0]) / (b[0] - a[0]);
+      for (var c = 0; c < 3; c++) p[i * 3 + c] = a[c + 1] + (b[c + 1] - a[c + 1]) * t;
+    }
+    return p;
+  })();
+
+  function resize() {
+    var w = Math.max(100, window.innerWidth), h = Math.max(40, window.innerHeight - 48);
+    if (sc.width !== w) { sc.width = w; sc.height = 28; }
+    if (!wfSized || wf.width !== w || wf.height !== h) {
+      var old = null;
+      try { if (wfSized) old = wctx.getImageData(0, 0, wf.width, wf.height); } catch (e) { }
+      wfSized = true;
+      wf.width = w; wf.height = h;
+      wctx.fillStyle = '#000'; wctx.fillRect(0, 0, w, h);
+      if (old) wctx.putImageData(old, 0, 0);
+    }
+    drawScale();
+  }
+  window.addEventListener('resize', resize);
+
+  function hzToX(hz) { return (hz - (center - span / 2)) / span * sc.width; }
+  function xToHz(x) { return center - span / 2 + x / sc.width * span; }
+
+  function drawScale() {
+    var w = sc.width, h = sc.height;
+    sctx.fillStyle = '#161a22'; sctx.fillRect(0, 0, w, h);
+    if (!center) return;
+    // doorlaatband
+    var lo = tuned + shift - bw / 2, hi = tuned + shift + bw / 2;
+    sctx.fillStyle = 'rgba(255,220,0,0.25)';
+    sctx.fillRect(hzToX(lo), 0, Math.max(2, hzToX(hi) - hzToX(lo)), h);
+    // streepjes
+    var step = span / w * 80 > 50000 ? 100000 : (span / w * 80 > 20000 ? 50000 : 20000);
+    var first = Math.ceil((center - span / 2) / step) * step;
+    sctx.fillStyle = '#aaa'; sctx.strokeStyle = '#667'; sctx.font = '11px Segoe UI'; sctx.textAlign = 'center';
+    for (var f = first; f <= center + span / 2; f += step) {
+      var x = Math.round(hzToX(f)) + 0.5;
+      sctx.beginPath(); sctx.moveTo(x, h - 7); sctx.lineTo(x, h); sctx.stroke();
+      sctx.fillText((f / 1000).toFixed(0), x, 12);
+    }
+    // gele afstemmarkering
+    var tx = Math.round(hzToX(tuned)) + 0.5;
+    sctx.strokeStyle = '#ffd400'; sctx.lineWidth = 2;
+    sctx.beginPath(); sctx.moveTo(tx, 14); sctx.lineTo(tx, h); sctx.stroke();
+    sctx.lineWidth = 1;
+  }
+
+  function drawLine(b64) {
+    var s = atob(b64), n = s.length, w = wf.width, h = wf.height, i;
+    // ruisvloer schatten (20e percentiel) voor de kleurschaal
+    var vals = [];
+    for (i = 0; i < n; i += 4) vals.push(s.charCodeAt(i) / 2 - 140);
+    vals.sort(function (a, b) { return a - b; });
+    var f = vals[Math.floor(vals.length * 0.2)];
+    floor = haveFloor ? floor + (f - floor) * 0.05 : f; haveFloor = true;
+    var lo = floor - 5, range = 55;
+    wctx.drawImage(wf, 0, 0, w, h - 1, 0, 1, w, h - 1);
+    var img = wctx.createImageData(w, 1), d = img.data;
+    for (var x = 0; x < w; x++) {
+      // per pixel het sterkste bin nemen, zodat smalle signalen zichtbaar blijven
+      var a = Math.floor(x * n / w), b = Math.max(a + 1, Math.floor((x + 1) * n / w)), m = 0;
+      for (i = a; i < b && i < n; i++) { var v = s.charCodeAt(i); if (v > m) m = v; }
+      var c = Math.round(((m / 2 - 140) - lo) / range * 255);
+      c = c < 0 ? 0 : (c > 255 ? 255 : c);
+      d[x * 4] = PAL[c * 3]; d[x * 4 + 1] = PAL[c * 3 + 1]; d[x * 4 + 2] = PAL[c * 3 + 2]; d[x * 4 + 3] = 255;
+    }
+    wctx.putImageData(img, 0, 0);
+  }
+
+  function clickTune(ev) {
+    if (!center) return;
+    var hz = xToHz(ev.offsetX);
+    post('usbtune:' + (Math.round(hz / 100) / 10).toFixed(1));
+  }
+  sc.addEventListener('click', clickTune);
+  wf.addEventListener('click', clickTune);
+
+  // ---------------------------------------------------------------
+  // Berichten van het programma
+  //   a:<base64 Int16 48 kHz>        geluid
+  //   w:<midden>:<afgestemd>:<base64> watervallijn (Hz; bytes = dB*2+280)
+  //   m:<dBm>                        signaalsterkte
+  //   i:<tekst>                      informatieregel
+  //   f:<bandbreedte>:<verschuiving> doorlaatband in Hz
+  // ---------------------------------------------------------------
+  window.chrome.webview.addEventListener('message', function (ev) {
+    var m = ev.data;
+    if (typeof m !== 'string' || m.length < 2) return;
+    var k = m.charAt(0), body = m.substring(2);
+    if (k === 'a') { pushAudio(body); }
+    else if (k === 'w') {
+      var p = body.split(':');
+      var c = +p[0], t = +p[1];
+      if (c !== center || t !== tuned) { center = c; tuned = t; drawScale(); }
+      if (msg.style.display !== 'none') msg.style.display = 'none';
+      drawLine(p[2]);
+    }
+    else if (k === 'm') { lastDbm = parseFloat(body); lastDbmTime = Date.now(); }
+    else if (k === 'i') { info.textContent = body; }
+    else if (k === 'f') { var q = body.split(':'); bw = +q[0]; shift = +q[1]; drawScale(); }
+    else if (k === 'e') { msg.textContent = body; msg.style.display = ''; }
+  });
+
+  resize();
+  startAudio();
+  post('usbready');
+})();
+</script>
+</body>
+</html>
