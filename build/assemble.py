@@ -43,6 +43,7 @@ parts = [
     ('CwJs', 'cw.js'), ('CwHtml', 'cw.html'),
     ('RttyJs', 'rtty.js'), ('RttyHtml', 'rtty.html'),
     ('FaxJs', 'fax.js'), ('FaxHtml', 'fax.html'),
+    ('UsbHtml', 'usb-sdr.html'),
 ]
 # Controle: elk bestand dat de installer wegschrijft, moet hierboven in 'parts' staan.
 # Anders zou de installer een leeg bestand neerzetten (zoals een zwart RTTY-venster).
