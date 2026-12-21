@@ -30,8 +30,70 @@ namespace SdrTwente
     internal static class AppInfo
     {
         public const string Name = "SDR Template Jan Staphorst";
-        public const string Version = "1.0.1.16";
+        public const string Version = "1.0.1.17";
         public static string Title { get { return Name + " " + Version; } }
+    }
+
+    // ======================================================================
+    // Taal: Nederlands of Engels. Elke zichtbare tekst staat in de code als
+    // Lang.T("Nederlandse tekst", "English text").
+    // De keuze staat in taal.txt ("nl" of "en"); zonder dat bestand volgt het
+    // programma de taal van Windows (Nederlands of Fries -> nl, anders en).
+    // De taal ligt vast zolang het programma draait; wisselen = herstarten.
+    // ======================================================================
+    internal static class Lang
+    {
+        private static readonly bool _en = Detect();
+        public static bool IsEnglish { get { return _en; } }
+        public static string Code { get { return _en ? "en" : "nl"; } }
+        private static string SettingFile
+        {
+            get
+            {
+                return Path.Combine(Path.Combine(Environment.GetFolderPath(
+                    Environment.SpecialFolder.LocalApplicationData), "SdrTwente"), "taal.txt");
+            }
+        }
+
+        private static bool Detect()
+        {
+            try
+            {
+                if (File.Exists(SettingFile))
+                {
+                    string v = File.ReadAllText(SettingFile).Trim().ToLowerInvariant();
+                    if (v == "nl") return false;
+                    if (v == "en") return true;
+                }
+            }
+            catch (Exception) { }
+            string ui = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+            return ui != "nl" && ui != "fy";
+        }
+
+        public static string T(string nl, string en) { return _en ? en : nl; }
+
+        public static bool Save(string code)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(SettingFile));
+                File.WriteAllText(SettingFile, code);
+                return true;
+            }
+            catch (Exception) { return false; }
+        }
+
+        // Releasetekst: het deel onder "### English" is Engels, de rest Nederlands.
+        public static string Notes(string body)
+        {
+            int i = body.IndexOf("### English", StringComparison.OrdinalIgnoreCase);
+            if (i < 0) return body;
+            if (!_en) return body.Substring(0, i).Trim();
+            string en = body.Substring(i + 11).Trim();
+            int j = en.IndexOf("**Installeren", StringComparison.Ordinal);
+            return (j >= 0 ? en.Substring(0, j) : en).Trim();
+        }
     }
 
     // ======================================================================
@@ -128,31 +190,31 @@ namespace SdrTwente
             if (r.Error.Length > 0)
             {
                 if (!silent)
-                    MessageBox.Show(owner, "Controleren op updates is niet gelukt.\n\n" + r.Error,
+                    MessageBox.Show(owner, Lang.T("Controleren op updates is niet gelukt.\n\n", "Checking for updates failed.\n\n") + r.Error,
                         AppInfo.Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             if (r.NoReleases)
             {
                 if (!silent)
-                    MessageBox.Show(owner, "Er staat op GitHub (" + Repo + ") nog geen versie onder Releases.\n\nJe gebruikt versie " + AppInfo.Version + ".",
+                    MessageBox.Show(owner, Lang.T("Er staat op GitHub (", "There is no version under Releases on GitHub yet (") + Repo + Lang.T(") nog geen versie onder Releases.\n\nJe gebruikt versie ", ").\n\nYou are using version ") + AppInfo.Version + ".",
                         AppInfo.Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             if (ParseVersion(r.Version) <= ParseVersion(AppInfo.Version))
             {
                 if (!silent)
-                    MessageBox.Show(owner, "Je gebruikt de nieuwste versie (" + AppInfo.Version + ").\nNieuwste versie op GitHub: " + r.Version + ".",
+                    MessageBox.Show(owner, Lang.T("Je gebruikt de nieuwste versie (", "You are using the latest version (") + AppInfo.Version + Lang.T(").\nNieuwste versie op GitHub: ", ").\nLatest version on GitHub: ") + r.Version + ".",
                         AppInfo.Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            string notes = r.Notes.Trim();
+            string notes = Lang.Notes(r.Notes.Trim());
             if (notes.Length > 600) notes = notes.Substring(0, 600) + "...";
-            string msg = "Er is een nieuwe versie beschikbaar: " + r.Version + "\nJe gebruikt nu versie " + AppInfo.Version + ".\n\n" +
-                (notes.Length > 0 ? "Wat is er nieuw:\n" + notes + "\n\n" : "") +
+            string msg = Lang.T("Er is een nieuwe versie beschikbaar: ", "A new version is available: ") + r.Version + Lang.T("\nJe gebruikt nu versie ", "\nYou are now using version ") + AppInfo.Version + ".\n\n" +
+                (notes.Length > 0 ? Lang.T("Wat is er nieuw:\n", "What's new:\n") + notes + "\n\n" : "") +
                 (r.AssetUrl.Length > 0
-                    ? "Nu bijwerken? Het programma wordt afgesloten, de nieuwe versie wordt ge\u00EFnstalleerd en daarna weer gestart.\nJe logboek, geheugenplaatsen en instellingen blijven bewaard."
-                    : "Wil je de downloadpagina openen?");
+                    ? Lang.T("Nu bijwerken? Het programma wordt afgesloten, de nieuwe versie wordt ge\u00EFnstalleerd en daarna weer gestart.\nJe logboek, geheugenplaatsen en instellingen blijven bewaard.", "Update now? The program will close, the new version will be installed and then start again.\nYour logbook, memories and settings are kept.")
+                    : Lang.T("Wil je de downloadpagina openen?", "Do you want to open the download page?"));
             if (MessageBox.Show(owner, msg, AppInfo.Title, MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return;
 
             if (r.AssetUrl.Length == 0) { OpenReleasesPage(); return; }
@@ -181,7 +243,7 @@ namespace SdrTwente
             owner.Cursor = old;
             if (err != null)
             {
-                if (MessageBox.Show(owner, "Downloaden van de update is mislukt:\n" + err + "\n\nDe downloadpagina openen?",
+                if (MessageBox.Show(owner, Lang.T("Downloaden van de update is mislukt:\n", "Downloading the update failed:\n") + err + Lang.T("\n\nDe downloadpagina openen?", "\n\nOpen the download page?"),
                         AppInfo.Title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
                     OpenReleasesPage();
                 return;
@@ -197,7 +259,7 @@ namespace SdrTwente
             }
             catch (Exception ex)
             {
-                MessageBox.Show(owner, "De installatie kon niet worden gestart:\n" + ex.Message + "\n\nHet bestand staat in:\n" + file,
+                MessageBox.Show(owner, Lang.T("De installatie kon niet worden gestart:\n", "The installation could not be started:\n") + ex.Message + Lang.T("\n\nHet bestand staat in:\n", "\n\nThe file is located at:\n") + file,
                     AppInfo.Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
@@ -235,15 +297,15 @@ namespace SdrTwente
 
             Controls.Add(new Label
             {
-                Text = "Koppeling met SDR Twente",
+                Text = Lang.T("Koppeling met SDR Twente", "Connecting to SDR Twente"),
                 Left = 100, Top = 20, Width = 380, Height = 28,
                 Font = new Font("Segoe UI", 13f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(150, 190, 255),
             });
             Controls.Add(new Label
             {
-                Text = "Dit programma maakt nu een koppeling met de WebSDR-ontvanger van de " +
-                       "Universiteit Twente (University of Twente) in Enschede.\n\n" +
+                Text = Lang.T("Dit programma maakt nu een koppeling met de WebSDR-ontvanger van de ", "This program will now connect to the WebSDR receiver of the ") +
+                       Lang.T("Universiteit Twente (University of Twente) in Enschede.\n\n", "University of Twente in Enschede, the Netherlands.\n\n") +
                        "http://websdr.ewi.utwente.nl:8901/",
                 Left = 100, Top = 54, Width = 380, Height = 90,
             });
@@ -396,7 +458,7 @@ namespace SdrTwente
                 var lbl = new Label { Text = prompt, Left = 12, Top = 12, Width = 336 };
                 var tb = new TextBox { Text = value ?? "", Left = 12, Top = 38, Width = 336 };
                 var ok = new Button { Text = "OK", Left = 186, Top = 78, Width = 78, DialogResult = DialogResult.OK };
-                var cancel = new Button { Text = "Annuleren", Left = 270, Top = 78, Width = 78, DialogResult = DialogResult.Cancel };
+                var cancel = new Button { Text = Lang.T("Annuleren", "Cancel"), Left = 270, Top = 78, Width = 78, DialogResult = DialogResult.Cancel };
                 f.Controls.AddRange(new Control[] { lbl, tb, ok, cancel });
                 f.AcceptButton = ok; f.CancelButton = cancel;
                 return f.ShowDialog(owner) == DialogResult.OK ? tb.Text.Trim() : null;
@@ -417,7 +479,7 @@ namespace SdrTwente
             get { return Path.Combine(Util.DataDir, "logboek.csv"); }
         }
 
-        private const string Header = "Datum/tijd (UTC);Frequentie (kHz);Mode;Station;Land/taal;Signaal;Opmerkingen";
+        private static readonly string Header = Lang.T("Datum/tijd (UTC);Frequentie (kHz);Mode;Station;Land/taal;Signaal;Opmerkingen", "Date/time (UTC);Frequency (kHz);Mode;Station;Country/language;Signal;Remarks");
 
         private static readonly string[] DateFormats =
         {
@@ -868,8 +930,8 @@ namespace SdrTwente
                 g.DrawString("dB", fSmall, bRed, new PointF(face.Right - 12, face.Y + 10), sf);
 
                 // uitlezing onderin
-                string read = !_active ? "ontvanger uit"
-                            : !_hasValue ? "geen meting"
+                string read = !_active ? Lang.T("ontvanger uit", "receiver off")
+                            : !_hasValue ? Lang.T("geen meting", "no reading")
                             : SText(_dbm) + "   " + Math.Round(_dbm).ToString(CultureInfo.InvariantCulture) + " dBm";
                 using (var fRead = new Font("Arial", 7.5f))
                 using (var bRead = new SolidBrush(Color.FromArgb(_active ? 120 : 90, 60, 50, 35)))
@@ -928,7 +990,7 @@ namespace SdrTwente
         public LogEntryDialog(LogEntry entry, bool isNew)
         {
             _entry = entry;
-            Text = isNew ? "Station loggen" : "Logboekregel bewerken";
+            Text = isNew ? Lang.T("Station loggen", "Log station") : Lang.T("Logboekregel bewerken", "Edit log entry");
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterParent;
             MinimizeBox = false; MaximizeBox = false;
@@ -962,17 +1024,17 @@ namespace SdrTwente
                 Multiline = true, ScrollBars = ScrollBars.Vertical, AcceptsReturn = true, Dock = DockStyle.Fill,
             };
 
-            AddRow(t, 0, "Datum/tijd (UTC)", _tbTime, 32);
-            AddRow(t, 1, "Frequentie (kHz)", _numKhz, 32);
+            AddRow(t, 0, Lang.T("Datum/tijd (UTC)", "Date/time (UTC)"), _tbTime, 32);
+            AddRow(t, 1, Lang.T("Frequentie (kHz)", "Frequency (kHz)"), _numKhz, 32);
             AddRow(t, 2, "Mode", _cmbMode, 32);
             AddRow(t, 3, "Station", _tbStation, 32);
-            AddRow(t, 4, "Land / taal", _tbLand, 32);
-            AddRow(t, 5, "Signaal (SINPO/RST)", _cmbSignal, 32);
-            AddRow(t, 6, "Opmerkingen", _tbNote, 0);
+            AddRow(t, 4, Lang.T("Land / taal", "Country / language"), _tbLand, 32);
+            AddRow(t, 5, Lang.T("Signaal (SINPO/RST)", "Signal (SINPO/RST)"), _cmbSignal, 32);
+            AddRow(t, 6, Lang.T("Opmerkingen", "Remarks"), _tbNote, 0);
 
             var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, Height = 40 };
-            var ok = new Button { Text = "Opslaan", Width = 100, Height = 30, DialogResult = DialogResult.OK };
-            var cancel = new Button { Text = "Annuleren", Width = 100, Height = 30, DialogResult = DialogResult.Cancel };
+            var ok = new Button { Text = Lang.T("Opslaan", "Save"), Width = 100, Height = 30, DialogResult = DialogResult.OK };
+            var cancel = new Button { Text = Lang.T("Annuleren", "Cancel"), Width = 100, Height = 30, DialogResult = DialogResult.Cancel };
             buttons.Controls.Add(cancel);
             buttons.Controls.Add(ok);
             t.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
@@ -997,7 +1059,7 @@ namespace SdrTwente
             if (!DateTime.TryParseExact(_tbTime.Text.Trim(), new[] { "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm" },
                     Util.Inv, DateTimeStyles.None, out dt))
             {
-                MessageBox.Show(this, "Gebruik voor datum/tijd het formaat jjjj-mm-dd uu:mm:ss", "Ongeldige tijd",
+                MessageBox.Show(this, Lang.T("Gebruik voor datum/tijd het formaat jjjj-mm-dd uu:mm:ss", "Use the format yyyy-mm-dd hh:mm:ss for date/time"), Lang.T("Ongeldige tijd", "Invalid time"),
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
@@ -1025,7 +1087,7 @@ namespace SdrTwente
         public LogbookForm(MainForm main)
         {
             _main = main;
-            Text = "Logboek - " + AppInfo.Title;
+            Text = Lang.T("Logboek - ", "Logbook - ") + AppInfo.Title;
             Size = new Size(1120, 560);
             MinimumSize = new Size(700, 300);
             StartPosition = FormStartPosition.CenterParent;
@@ -1033,13 +1095,13 @@ namespace SdrTwente
             Icon = main.Icon;
 
             var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(6) };
-            bar.Controls.Add(MakeBtn("Huidige frequentie loggen", 190, (s, e) => _main.LogCurrentStation(this)));
-            bar.Controls.Add(MakeBtn("Bewerken", 90, (s, e) => EditSelected()));
-            bar.Controls.Add(MakeBtn("Verwijderen", 100, (s, e) => DeleteSelected()));
-            bar.Controls.Add(MakeBtn("Afstemmen", 100, (s, e) => TuneSelected()));
-            bar.Controls.Add(MakeBtn("Exporteren...", 110, (s, e) => Export()));
-            bar.Controls.Add(MakeBtn("Importeren...", 110, (s, e) => Import()));
-            bar.Controls.Add(new Label { Text = "Zoeken:", AutoSize = true, Margin = new Padding(14, 8, 2, 0) });
+            bar.Controls.Add(MakeBtn(Lang.T("Huidige frequentie loggen", "Log current frequency"), 190, (s, e) => _main.LogCurrentStation(this)));
+            bar.Controls.Add(MakeBtn(Lang.T("Bewerken", "Edit"), 90, (s, e) => EditSelected()));
+            bar.Controls.Add(MakeBtn(Lang.T("Verwijderen", "Delete"), 100, (s, e) => DeleteSelected()));
+            bar.Controls.Add(MakeBtn(Lang.T("Afstemmen", "Tune"), 100, (s, e) => TuneSelected()));
+            bar.Controls.Add(MakeBtn(Lang.T("Exporteren...", "Export..."), 110, (s, e) => Export()));
+            bar.Controls.Add(MakeBtn(Lang.T("Importeren...", "Import..."), 110, (s, e) => Import()));
+            bar.Controls.Add(new Label { Text = Lang.T("Zoeken:", "Search:"), AutoSize = true, Margin = new Padding(14, 8, 2, 0) });
             _tbSearch = new TextBox { Width = 180, Margin = new Padding(2, 5, 2, 0) };
             _tbSearch.TextChanged += (s, e) => Reload();
             bar.Controls.Add(_tbSearch);
@@ -1058,13 +1120,13 @@ namespace SdrTwente
                 AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None,
                 BackgroundColor = Color.White,
             };
-            _grid.Columns.Add("tijd", "Datum/tijd (UTC)");
+            _grid.Columns.Add("tijd", Lang.T("Datum/tijd (UTC)", "Date/time (UTC)"));
             _grid.Columns.Add("khz", "kHz");
             _grid.Columns.Add("mode", "Mode");
             _grid.Columns.Add("station", "Station");
-            _grid.Columns.Add("land", "Land / taal");
-            _grid.Columns.Add("sig", "Signaal");
-            _grid.Columns.Add("opm", "Opmerkingen");
+            _grid.Columns.Add("land", Lang.T("Land / taal", "Country / language"));
+            _grid.Columns.Add("sig", Lang.T("Signaal", "Signal"));
+            _grid.Columns.Add("opm", Lang.T("Opmerkingen", "Remarks"));
             _grid.Columns["tijd"].Width = 140;
             _grid.Columns["khz"].Width = 80;
             _grid.Columns["khz"].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
@@ -1116,7 +1178,7 @@ namespace SdrTwente
                 _grid.Rows[i].Tag = e;
                 shown++;
             }
-            _lblCount.Text = shown + " van " + Logbook.Entries.Count + " vermeldingen   -   bestand: " + Logbook.FilePath;
+            _lblCount.Text = shown + Lang.T(" van ", " of ") + Logbook.Entries.Count + Lang.T(" vermeldingen   -   bestand: ", " entries   -   file: ") + Logbook.FilePath;
         }
 
         private List<LogEntry> Selected()
@@ -1144,7 +1206,7 @@ namespace SdrTwente
         {
             var sel = Selected();
             if (sel.Count == 0) return;
-            if (MessageBox.Show(this, sel.Count + " regel(s) verwijderen uit het logboek?", "Verwijderen",
+            if (MessageBox.Show(this, sel.Count + Lang.T(" regel(s) verwijderen uit het logboek?", " entry/entries: delete from the logbook?"), Lang.T("Verwijderen", "Delete"),
                     MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             foreach (var e in sel) Logbook.Entries.Remove(e);
             Logbook.Save();
@@ -1161,22 +1223,22 @@ namespace SdrTwente
         {
             using (var dlg = new OpenFileDialog())
             {
-                dlg.Title = "Logboek importeren";
-                dlg.Filter = "CSV-bestand (*.csv)|*.csv|Alle bestanden (*.*)|*.*";
+                dlg.Title = Lang.T("Logboek importeren", "Import logbook");
+                dlg.Filter = Lang.T("CSV-bestand (*.csv)|*.csv|Alle bestanden (*.*)|*.*", "CSV file (*.csv)|*.csv|All files (*.*)|*.*");
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 try
                 {
                     int skipped, total;
                     int added = Logbook.Import(dlg.FileName, out skipped, out total);
                     MessageBox.Show(this,
-                        total + " regel(s) gevonden in het bestand.\n" +
-                        added + " toegevoegd aan het logboek.\n" +
-                        skipped + " overgeslagen (stonden er al in).",
-                        "Importeren", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        total + Lang.T(" regel(s) gevonden in het bestand.\n", " entry/entries found in the file.\n") +
+                        added + Lang.T(" toegevoegd aan het logboek.\n", " added to the logbook.\n") +
+                        skipped + Lang.T(" overgeslagen (stonden er al in).", " skipped (already present)."),
+                        Lang.T("Importeren", "Import"), MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show(this, "Importeren mislukt: " + ex.Message, "Fout", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show(this, Lang.T("Importeren mislukt: ", "Import failed: ") + ex.Message, Lang.T("Fout", "Error"), MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
         }
@@ -1185,18 +1247,18 @@ namespace SdrTwente
         {
             using (var dlg = new SaveFileDialog())
             {
-                dlg.Filter = "CSV-bestand (Excel)|*.csv";
-                dlg.FileName = "logboek-sdr-twente-" + DateTime.Now.ToString("yyyyMMdd") + ".csv";
+                dlg.Filter = Lang.T("CSV-bestand (Excel)|*.csv", "CSV file (Excel)|*.csv");
+                dlg.FileName = Lang.T("logboek-sdr-twente-", "logbook-sdr-twente-") + DateTime.Now.ToString("yyyyMMdd") + ".csv";
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 try
                 {
                     Logbook.WriteCsv(dlg.FileName, Logbook.Entries);
-                    MessageBox.Show(this, "Logboek opgeslagen als:\n" + dlg.FileName, "Exporteren",
+                    MessageBox.Show(this, Lang.T("Logboek opgeslagen als:\n", "Logbook saved as:\n") + dlg.FileName, Lang.T("Exporteren", "Export"),
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show(this, "Opslaan mislukt: " + ex.Message, "Fout", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show(this, Lang.T("Opslaan mislukt: ", "Saving failed: ") + ex.Message, Lang.T("Fout", "Error"), MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
         }
@@ -1243,10 +1305,10 @@ namespace SdrTwente
         public static string ConditionNl(string c)
         {
             string s = (c ?? "").Trim().ToLowerInvariant();
-            if (s == "good") return "Goed";
-            if (s == "fair") return "Redelijk";
-            if (s == "poor") return "Slecht";
-            if (s == "band closed") return "Gesloten";
+            if (s == "good") return Lang.T("Goed", "Good");
+            if (s == "fair") return Lang.T("Redelijk", "Fair");
+            if (s == "poor") return Lang.T("Slecht", "Poor");
+            if (s == "band closed") return Lang.T("Gesloten", "Closed");
             return c ?? "";
         }
 
@@ -1311,8 +1373,8 @@ namespace SdrTwente
             Cursor = Cursors.Hand;
 
             var menu = new ContextMenuStrip();
-            menu.Items.Add("Vernieuwen", null, async (s, e) => await RefreshAsync());
-            menu.Items.Add("HamQSL.com openen", null, (s, e) => OpenSite());
+            menu.Items.Add(Lang.T("Vernieuwen", "Refresh"), null, async (s, e) => await RefreshAsync());
+            menu.Items.Add(Lang.T("HamQSL.com openen", "Open HamQSL.com"), null, (s, e) => OpenSite());
             ContextMenuStrip = menu;
 
             // HamQSL werkt de gegevens hooguit eens per uur bij; elk half uur ophalen is ruim voldoende.
@@ -1347,7 +1409,7 @@ namespace SdrTwente
                 }
                 var doc = XDocument.Parse(xml.Trim());
                 var sd = doc.Root.Element("solardata");
-                if (sd == null) throw new Exception("onverwacht formaat");
+                if (sd == null) throw new Exception(Lang.T("onverwacht formaat", "unexpected format"));
                 var upd = sd.Element("updated");
                 _updated = upd != null ? upd.Value.Trim() : "";
 
@@ -1368,7 +1430,7 @@ namespace SdrTwente
             }
             catch (Exception ex)
             {
-                _error = "Niet beschikbaar: " + ex.Message;
+                _error = Lang.T("Niet beschikbaar: ", "Not available: ") + ex.Message;
             }
             _busy = false;
             Invalidate();
@@ -1384,17 +1446,17 @@ namespace SdrTwente
             using (var white = new SolidBrush(Color.White))
             {
                 int x = 0, y = 2;
-                g.DrawString("HF-condities", _fTitle, title, x, y);
+                g.DrawString(Lang.T("HF-condities", "HF conditions"), _fTitle, title, x, y);
                 y += 22;
                 const int cBand = 76, cCell = 98, h = 23;
                 g.DrawString("Band", _fLabel, dim, x, y);
-                g.DrawString("Dag", _fLabel, dim, x + cBand, y);
-                g.DrawString("Nacht", _fLabel, dim, x + cBand + cCell + 6, y);
+                g.DrawString(Lang.T("Dag", "Day"), _fLabel, dim, x + cBand, y);
+                g.DrawString(Lang.T("Nacht", "Night"), _fLabel, dim, x + cBand + cCell + 6, y);
                 y += 18;
 
                 if (_bands.Count == 0)
                 {
-                    g.DrawString(_error ?? "Laden...", _fLabel, dim, new RectangleF(x, y, Width - 4, 40));
+                    g.DrawString(_error ?? Lang.T("Laden...", "Loading..."), _fLabel, dim, new RectangleF(x, y, Width - 4, 40));
                 }
                 else
                 {
@@ -1413,7 +1475,7 @@ namespace SdrTwente
                     }
                     sf.Dispose();
                 }
-                g.DrawString("bron: HamQSL.com" + (_updated.Length > 0 ? "  \u00B7  " + _updated : ""), _fSmall, dim, x, Height - 15);
+                g.DrawString(Lang.T("bron: HamQSL.com", "source: HamQSL.com") + (_updated.Length > 0 ? "  \u00B7  " + _updated : ""), _fSmall, dim, x, Height - 15);
             }
         }
     }
@@ -1427,162 +1489,166 @@ namespace SdrTwente
         private static readonly string[] HelpText =
         {
             "# " + AppInfo.Title,
-            "Met dit programma luister je naar de WebSDR-ontvanger van de Universiteit Twente (http://websdr.ewi.utwente.nl:8901/). Het programma bedient de ontvanger, houdt een logboek bij en toont een DX-cluster en de HF-condities.",
+            Lang.T("Met dit programma luister je naar de WebSDR-ontvanger van de Universiteit Twente (http://websdr.ewi.utwente.nl:8901/). Het programma bedient de ontvanger, houdt een logboek bij en toont een DX-cluster en de HF-condities.", "With this program you listen to the WebSDR receiver of the University of Twente (http://websdr.ewi.utwente.nl:8901/). The program controls the receiver, keeps a logbook and shows a DX cluster and the HF conditions."),
             "",
-            "# Ontvanger aan en uit",
-            "- Druk op de groene knop \"Ontvanger AAN\" om verbinding te maken. Het geluid start vanzelf.",
-            "- Druk op de rode knop \"Ontvanger UIT\" om de verbinding te verbreken.",
-            "- Rechtsboven zie je de waterval met de frequentieschaal. De gele markering laat zien waar je bent afgestemd.",
-            "- Je kunt ook in de waterval klikken om af te stemmen; het bedieningspaneel loopt dan mee.",
+            Lang.T("# Ontvanger aan en uit", "# Receiver on and off"),
+            Lang.T("- Druk op de groene knop \"Ontvanger AAN\" om verbinding te maken. Het geluid start vanzelf.", "- Press the green button \"Receiver ON\" to connect. The sound starts by itself."),
+            Lang.T("- Druk op de rode knop \"Ontvanger UIT\" om de verbinding te verbreken.", "- Press the red button \"Receiver OFF\" to disconnect."),
+            Lang.T("- Rechtsboven zie je de waterval met de frequentieschaal. De gele markering laat zien waar je bent afgestemd.", "- At the top right you see the waterfall with the frequency scale. The yellow marker shows where you are tuned."),
+            Lang.T("- Je kunt ook in de waterval klikken om af te stemmen; het bedieningspaneel loopt dan mee.", "- You can also click in the waterfall to tune; the control panel follows."),
             "",
-            "# Afstemmen",
-            "- Draaiknop: sleep met de muis rond de knop, gebruik het scrollwiel, of de pijltjestoetsen (PageUp/PageDown = 10 stappen).",
-            "- Stapgrootte: kies naast de knop hoe groot een stap is (10 Hz tot 100 kHz). Met < en > ga je \u00E9\u00E9n stap.",
-            "- Tabblad Frequentie: typ een frequentie in kHz en druk op Enter of Afstemmen. Daar staan ook snelle stappen en voorkeuzezenders.",
-            "- Modulatie: kies AM, AM-sync, LSB, USB, CW of FM.",
+            Lang.T("# Afstemmen", "# Tuning"),
+            Lang.T("- Draaiknop: sleep met de muis rond de knop, gebruik het scrollwiel, of de pijltjestoetsen (PageUp/PageDown = 10 stappen).", "- Tuning knob: drag around the knob with the mouse, use the scroll wheel, or the arrow keys (PageUp/PageDown = 10 steps)."),
+            Lang.T("- Stapgrootte: kies naast de knop hoe groot een stap is (10 Hz tot 100 kHz). Met < en > ga je \u00E9\u00E9n stap.", "- Step size: choose next to the knob how large one step is (10 Hz to 100 kHz). With < and > you move one step."),
+            Lang.T("- Tabblad Frequentie: typ een frequentie in kHz en druk op Enter of Afstemmen. Daar staan ook snelle stappen en voorkeuzezenders.", "- Frequency tab: type a frequency in kHz and press Enter or Tune. You will also find quick steps and preset stations there."),
+            Lang.T("- Modulatie: kies AM, AM-sync, LSB, USB, CW of FM.", "- Modulation: choose AM, AM-sync, LSB, USB, CW or FM."),
             "",
             "# Squelch",
-            "- Met de schuif \"Squelch\" stel je in vanaf welke signaalsterkte je geluid hoort: helemaal links is uit, daarna S1 t/m S9 en S9+10 t/m S9+40.",
-            "- Blijft het signaal op de S-meter onder de gekozen stand, dan wordt het stil. Het vakje naast de schuif is groen als het geluid open is en grijs als het dicht is.",
-            "- Tip: zet de schuif net boven de naald bij alleen ruis. Dan gaat het geluid open zodra er een station doorkomt.",
-            "- De decoders (SSTV, FT8, CW, RTTY, weerfax) krijgen altijd het onbewerkte geluid. Een opname neemt op wat je hoort.",
-            "- Kan het programma bij een andere ontvanger geen S-meter lezen, dan wordt de squelch van de WebSDR zelf gebruikt (alleen aan/uit). Het vakje is dan blauw.",
+            Lang.T("- Met de schuif \"Squelch\" stel je in vanaf welke signaalsterkte je geluid hoort: helemaal links is uit, daarna S1 t/m S9 en S9+10 t/m S9+40.", "- With the \"Squelch\" slider you set the signal strength from which you hear sound: far left is off, then S1 to S9 and S9+10 to S9+40."),
+            Lang.T("- Blijft het signaal op de S-meter onder de gekozen stand, dan wordt het stil. Het vakje naast de schuif is groen als het geluid open is en grijs als het dicht is.", "- If the signal on the S-meter stays below the chosen level, the sound is muted. The box next to the slider is green when the sound is open and grey when it is closed."),
+            Lang.T("- Tip: zet de schuif net boven de naald bij alleen ruis. Dan gaat het geluid open zodra er een station doorkomt.", "- Tip: set the slider just above the needle when there is only noise. The sound then opens as soon as a station comes through."),
+            Lang.T("- De decoders (SSTV, FT8, CW, RTTY, weerfax) krijgen altijd het onbewerkte geluid. Een opname neemt op wat je hoort.", "- The decoders (SSTV, FT8, CW, RTTY, weather fax) always receive the unprocessed sound. A recording captures what you hear."),
+            Lang.T("- Kan het programma bij een andere ontvanger geen S-meter lezen, dan wordt de squelch van de WebSDR zelf gebruikt (alleen aan/uit). Het vakje is dan blauw.", "- If the program cannot read an S-meter on another receiver, the WebSDR's own squelch is used (on/off only). The box is then blue."),
             "",
-            "# Opnemen (MP3)",
-            "- Druk op \"Opnemen (MP3)\" om het geluid op te nemen; de knop telt de tijd mee.",
-            "- Druk op \"Stop\" en kies waar je het bestand wilt opslaan. Standaard: Muziek\\SDR Twente opnamen.",
-            "- In de bestandsnaam staan frequentie, mode en UTC-tijd.",
+            Lang.T("# Opnemen (MP3)", "# Recording (MP3)"),
+            Lang.T("- Druk op \"Opnemen (MP3)\" om het geluid op te nemen; de knop telt de tijd mee.", "- Press \"Record (MP3)\" to record the sound; the button shows the elapsed time."),
+            Lang.T("- Druk op \"Stop\" en kies waar je het bestand wilt opslaan. Standaard: Muziek\\SDR Twente opnamen.", "- Press \"Stop\" and choose where to save the file. Default: Music\\SDR Twente opnamen."),
+            Lang.T("- In de bestandsnaam staan frequentie, mode en UTC-tijd.", "- The file name contains the frequency, mode and UTC time."),
             "",
             "# S-meter",
-            "- Onder de frequentie staat een ouderwetse S-meter. De naald toont de signaalsterkte die de WebSDR meet binnen het doorlaatfilter.",
-            "- Schaal volgens IARU Regio 1: S9 = -73 dBm, elk S-punt is 6 dB. Boven S9 loopt de schaal in rood door tot +60 dB.",
-            "- Het rode streepje is de piekwaarde van de laatste twee seconden. Onderin staat de waarde ook in cijfers (bijv. S7  -85 dBm).",
-            "- Staat er 'geen meting', dan geeft de WebSDR-pagina (nog) geen signaalsterkte door; wacht even of zet de ontvanger uit en aan.",
+            Lang.T("- Onder de frequentie staat een ouderwetse S-meter. De naald toont de signaalsterkte die de WebSDR meet binnen het doorlaatfilter.", "- Below the frequency there is an old-fashioned S-meter. The needle shows the signal strength that the WebSDR measures within the passband filter."),
+            Lang.T("- Schaal volgens IARU Regio 1: S9 = -73 dBm, elk S-punt is 6 dB. Boven S9 loopt de schaal in rood door tot +60 dB.", "- Scale according to IARU Region 1: S9 = -73 dBm, each S-unit is 6 dB. Above S9 the scale continues in red up to +60 dB."),
+            Lang.T("- Het rode streepje is de piekwaarde van de laatste twee seconden. Onderin staat de waarde ook in cijfers (bijv. S7  -85 dBm).", "- The red line is the peak value of the last two seconds. The value is also shown in figures at the bottom (e.g. S7  -85 dBm)."),
+            Lang.T("- Staat er 'geen meting', dan geeft de WebSDR-pagina (nog) geen signaalsterkte door; wacht even of zet de ontvanger uit en aan.", "- If it says 'no reading', the WebSDR page is not (yet) reporting a signal strength; wait a moment or switch the receiver off and on."),
             "",
-            "# Geheugenplaatsen",
-            "- De 40 geheugentoetsen staan rechts, boven het DX-cluster.",
-            "- Druk op SAVE (of Ctrl+S) en klik daarna op een plaats M1 t/m M40. Frequentie en mode worden opgeslagen; je kunt een naam geven.",
-            "- Klik op een gevulde plaats om erop af te stemmen.",
-            "- Rechtsklik op een plaats om de naam te wijzigen of de plaats te wissen. Esc annuleert SAVE.",
+            Lang.T("# Geheugenplaatsen", "# Memories"),
+            Lang.T("- De 40 geheugentoetsen staan rechts, boven het DX-cluster.", "- The 40 memory buttons are on the right, above the DX cluster."),
+            Lang.T("- Druk op SAVE (of Ctrl+S) en klik daarna op een plaats M1 t/m M40. Frequentie en mode worden opgeslagen; je kunt een naam geven.", "- Press SAVE (or Ctrl+S) and then click a slot M1 to M40. Frequency and mode are stored; you can give it a name."),
+            Lang.T("- Klik op een gevulde plaats om erop af te stemmen.", "- Click a filled slot to tune to it."),
+            Lang.T("- Rechtsklik op een plaats om de naam te wijzigen of de plaats te wissen. Esc annuleert SAVE.", "- Right-click a slot to change its name or clear it. Esc cancels SAVE."),
             "",
-            "# HF-condities",
-            "- In het tabblad Condities staan de HF-condities van HamQSL.com voor dag en nacht: Goed (groen), Redelijk (oranje), Slecht (rood).",
-            "- Ze worden elk half uur ververst. Rechtsklik voor Vernieuwen of om HamQSL.com te openen.",
+            Lang.T("# HF-condities", "# HF conditions"),
+            Lang.T("- In het tabblad Condities staan de HF-condities van HamQSL.com voor dag en nacht: Goed (groen), Redelijk (oranje), Slecht (rood).", "- The Conditions tab shows the HF conditions from HamQSL.com for day and night: Good (green), Fair (orange), Poor (red)."),
+            Lang.T("- Ze worden elk half uur ververst. Rechtsklik voor Vernieuwen of om HamQSL.com te openen.", "- They are refreshed every half hour. Right-click to refresh or to open HamQSL.com."),
             "",
-            "# DX-cluster",
-            "- Rechtsonder staan de nieuwste spots van het DX-cluster DXSummit (tot 30 MHz). De lijst ververst elke minuut.",
-            "- Dubbelklik op een spot (op de frequentie, het land of de info): de ontvanger gaat direct naar die frequentie. De mode (CW, LSB, USB...) wordt automatisch gekozen uit de spottekst of het bandplan.",
-            "- Klik op een blauwe roepnaam (DX of spotter): er opent een venster met dat station op QRZ.com. Klik je daarna op een andere roepnaam, dan verschijnt die in hetzelfde venster. Bovenin kun je ook zelf een roepnaam intypen.",
-            "- Log in het QRZ-venster \u00E9\u00E9n keer in bij QRZ.com (een gratis account is genoeg) om meer gegevens te zien; het venster onthoudt je inlog.",
-            "- Rechtsklik op een spot voor: Afstemmen, Afstemmen en loggen (het logvenster opent dan ingevuld met roepnaam, land en info), DX opzoeken op QRZ.com, of Roepnaam kopi\u00EBren.",
-            "- Het bovenste deel rechts past zich vanzelf aan zodat je alleen de waterval ziet; het DX-cluster krijgt de rest. Sleep je de scheidingslijn zelf, dan blijft die staan tot je het programma opnieuw start.",
-            "- Met de keuzelijst bovenaan filter je op band.",
+            Lang.T("# DX-cluster", "# DX cluster"),
+            Lang.T("- Rechtsonder staan de nieuwste spots van het DX-cluster DXSummit (tot 30 MHz). De lijst ververst elke minuut.", "- At the bottom right are the latest spots from the DXSummit DX cluster (up to 30 MHz). The list refreshes every minute."),
+            Lang.T("- Dubbelklik op een spot (op de frequentie, het land of de info): de ontvanger gaat direct naar die frequentie. De mode (CW, LSB, USB...) wordt automatisch gekozen uit de spottekst of het bandplan.", "- Double-click a spot (on the frequency, country or info): the receiver goes straight to that frequency. The mode (CW, LSB, USB...) is chosen automatically from the spot text or the band plan."),
+            Lang.T("- Klik op een blauwe roepnaam (DX of spotter): er opent een venster met dat station op QRZ.com. Klik je daarna op een andere roepnaam, dan verschijnt die in hetzelfde venster. Bovenin kun je ook zelf een roepnaam intypen.", "- Click a blue callsign (DX or spotter): a window opens with that station on QRZ.com. If you then click another callsign, it appears in the same window. You can also type a callsign yourself at the top."),
+            Lang.T("- Log in het QRZ-venster \u00E9\u00E9n keer in bij QRZ.com (een gratis account is genoeg) om meer gegevens te zien; het venster onthoudt je inlog.", "- Log in to QRZ.com once in the QRZ window (a free account is enough) to see more details; the window remembers your login."),
+            Lang.T("- Rechtsklik op een spot voor: Afstemmen, Afstemmen en loggen (het logvenster opent dan ingevuld met roepnaam, land en info), DX opzoeken op QRZ.com, of Roepnaam kopi\u00EBren.", "- Right-click a spot for: Tune, Tune and log (the log window then opens with callsign, country and info filled in), Look up DX on QRZ.com, or Copy callsign."),
+            Lang.T("- Het bovenste deel rechts past zich vanzelf aan zodat je alleen de waterval ziet; het DX-cluster krijgt de rest. Sleep je de scheidingslijn zelf, dan blijft die staan tot je het programma opnieuw start.", "- The upper part on the right adjusts itself so that you only see the waterfall; the DX cluster gets the rest. If you drag the divider yourself, it stays there until you restart the program."),
+            Lang.T("- Met de keuzelijst bovenaan filter je op band.", "- Use the drop-down list at the top to filter by band."),
             "",
-            "# SSTV-ontvangst (plaatjes)",
-            "- Klik op de paarse knop SSTV-plaatjes (of F4): er opent een apart venster dat SSTV-plaatjes ontvangt.",
-            "- Ondersteunde modes: Martin M1/M2, Scottie S1/S2/DX, Robot 36/72, PD50/90/120/180. De mode wordt automatisch herkend aan de VIS-code aan het begin van een uitzending.",
-            "- Met de knoppen in het venster stem je direct af op gangbare SSTV-frequenties, bijv. 14230 kHz USB (20 m) of 3735 kHz LSB (80 m).",
-            "- De toonmeter helpt bij het afstemmen: tijdens de synchronisatiepulsen hoort hij op 1200 Hz te staan.",
-            "- Heb je het begin van een uitzending gemist? Kies de mode in de keuzelijst en klik op Handmatig starten.",
-            "- Plaatje opslaan: kies zelf de plaats en het formaat (PNG of JPG). Met Automatisch opslaan wordt elk volledig plaatje bewaard in de gekozen map.",
-            "- Met Map kiezen... bepaal je in welke map de plaatjes komen (standaard Afbeeldingen\\SDR Twente SSTV). Het programma onthoudt de map.",
-            "- Plaatje weggooien: haalt het getoonde plaatje uit de lijst; was het al opgeslagen, dan vraagt het programma of het bestand ook naar de Prullenbak mag. Tijdens de ontvangst breekt deze knop het plaatje af.",
-            "- Rechts in het venster staan de laatst ontvangen plaatjes; klik erop om ze opnieuw te bekijken of op te slaan.",
+            Lang.T("# SSTV-ontvangst (plaatjes)", "# SSTV reception (pictures)"),
+            Lang.T("- Klik op de paarse knop SSTV-plaatjes (of F4): er opent een apart venster dat SSTV-plaatjes ontvangt.", "- Click the purple SSTV pictures button (or F4): a separate window opens that receives SSTV pictures."),
+            Lang.T("- Ondersteunde modes: Martin M1/M2, Scottie S1/S2/DX, Robot 36/72, PD50/90/120/180. De mode wordt automatisch herkend aan de VIS-code aan het begin van een uitzending.", "- Supported modes: Martin M1/M2, Scottie S1/S2/DX, Robot 36/72, PD50/90/120/180. The mode is detected automatically from the VIS code at the start of a transmission."),
+            Lang.T("- Met de knoppen in het venster stem je direct af op gangbare SSTV-frequenties, bijv. 14230 kHz USB (20 m) of 3735 kHz LSB (80 m).", "- With the buttons in the window you tune directly to common SSTV frequencies, e.g. 14230 kHz USB (20 m) or 3735 kHz LSB (80 m)."),
+            Lang.T("- De toonmeter helpt bij het afstemmen: tijdens de synchronisatiepulsen hoort hij op 1200 Hz te staan.", "- The tone meter helps with tuning: during the sync pulses it should be at 1200 Hz."),
+            Lang.T("- Heb je het begin van een uitzending gemist? Kies de mode in de keuzelijst en klik op Handmatig starten.", "- Missed the start of a transmission? Choose the mode in the list and click Start manually."),
+            Lang.T("- Plaatje opslaan: kies zelf de plaats en het formaat (PNG of JPG). Met Automatisch opslaan wordt elk volledig plaatje bewaard in de gekozen map.", "- Save picture: choose the location and format (PNG or JPG) yourself. With Save automatically, every complete picture is stored in the chosen folder."),
+            Lang.T("- Met Map kiezen... bepaal je in welke map de plaatjes komen (standaard Afbeeldingen\\SDR Twente SSTV). Het programma onthoudt de map.", "- With Choose folder... you decide which folder the pictures go to (default Pictures\\SDR Twente SSTV). The program remembers the folder."),
+            Lang.T("- Plaatje weggooien: haalt het getoonde plaatje uit de lijst; was het al opgeslagen, dan vraagt het programma of het bestand ook naar de Prullenbak mag. Tijdens de ontvangst breekt deze knop het plaatje af.", "- Discard picture: removes the displayed picture from the list; if it was already saved, the program asks whether the file may also go to the Recycle Bin. During reception this button aborts the picture."),
+            Lang.T("- Rechts in het venster staan de laatst ontvangen plaatjes; klik erop om ze opnieuw te bekijken of op te slaan.", "- The most recently received pictures are on the right of the window; click one to view or save it again."),
             "",
-            "# FT8 / FT4 decoderen",
-            "- Klik op de knop FT8 / FT4 (of F5): er opent een apart venster dat FT8- en FT4-berichten decodeert, zoals WSJT-X.",
-            "- Kies bovenaan FT8 of FT4 en stem met de knoppen af op een FT8/FT4-frequentie (bijv. 14074 kHz USB voor FT8 op 20 m).",
-            "- Elke periode (FT8: 15 s, FT4: 7,5 s) verschijnen de ontvangen berichten met UTC-tijd, signaalsterkte (dB), tijdverschil (DT) en audiofrequentie (Hz). CQ-oproepen zijn groen.",
-            "- Bovenaan staat een audio-waterval van 0 tot 3000 Hz; gedecodeerde stations worden daarin met hun roepnaam gemarkeerd.",
-            "- Dubbelklik op een bericht: het station gaat in het logboek, met frequentie (kiesfrequentie + audiotoon), signaal en het bericht als opmerking.",
-            "- Belangrijk: de pc-klok moet goed gelijk staan (Windows-instellingen > Tijd > Nu synchroniseren). De vertraging van de WebSDR (1 a 3 seconden) wordt automatisch opgevangen; je ziet die terug als DT.",
-            "- Met Opslaan als tekst bewaar je de lijst met berichten (standaardmap: Documenten\\SDR Twente FT8).",
+            Lang.T("# FT8 / FT4 decoderen", "# Decoding FT8 / FT4"),
+            Lang.T("- Klik op de knop FT8 / FT4 (of F5): er opent een apart venster dat FT8- en FT4-berichten decodeert, zoals WSJT-X.", "- Click the FT8 / FT4 button (or F5): a separate window opens that decodes FT8 and FT4 messages, like WSJT-X."),
+            Lang.T("- Kies bovenaan FT8 of FT4 en stem met de knoppen af op een FT8/FT4-frequentie (bijv. 14074 kHz USB voor FT8 op 20 m).", "- Choose FT8 or FT4 at the top and use the buttons to tune to an FT8/FT4 frequency (e.g. 14074 kHz USB for FT8 on 20 m)."),
+            Lang.T("- Elke periode (FT8: 15 s, FT4: 7,5 s) verschijnen de ontvangen berichten met UTC-tijd, signaalsterkte (dB), tijdverschil (DT) en audiofrequentie (Hz). CQ-oproepen zijn groen.", "- Every period (FT8: 15 s, FT4: 7.5 s) the received messages appear with UTC time, signal strength (dB), time difference (DT) and audio frequency (Hz). CQ calls are green."),
+            Lang.T("- Bovenaan staat een audio-waterval van 0 tot 3000 Hz; gedecodeerde stations worden daarin met hun roepnaam gemarkeerd.", "- At the top is an audio waterfall from 0 to 3000 Hz; decoded stations are marked in it with their callsign."),
+            Lang.T("- Dubbelklik op een bericht: het station gaat in het logboek, met frequentie (kiesfrequentie + audiotoon), signaal en het bericht als opmerking.", "- Double-click a message: the station goes into the logbook, with frequency (dial frequency + audio tone), signal and the message as a remark."),
+            Lang.T("- Belangrijk: de pc-klok moet goed gelijk staan (Windows-instellingen > Tijd > Nu synchroniseren). De vertraging van de WebSDR (1 a 3 seconden) wordt automatisch opgevangen; je ziet die terug als DT.", "- Important: the PC clock must be accurate (Windows Settings > Time > Sync now). The delay of the WebSDR (1 to 3 seconds) is compensated automatically; you will see it as DT."),
+            Lang.T("- Met Opslaan als tekst bewaar je de lijst met berichten (standaardmap: Documenten\\SDR Twente FT8).", "- With Save as text you save the list of messages (default folder: Documents\\SDR Twente FT8)."),
             "",
-            "# CW-decoder (morse)",
-            "- Klik op CW-decoder (of F6): er opent een venster dat telegrafie omzet naar tekst.",
-            "- Stem af op een CW-signaal; met de knoppen ga je naar de CW-delen van de amateurbanden (mode CW).",
-            "- De decoder zoekt zelf de toonhoogte en past zich aan de seinsnelheid aan (ongeveer 5 tot 50 WPM). Het groene lampje knippert mee met de morse.",
-            "- Zijn er meerdere signalen? Klik in het spectrum op het signaal dat je wilt volgen (automatisch zoeken gaat dan uit).",
-            "- Met het squelch-schuifje voorkom je tekens uit de ruis. Met Opslaan als tekst bewaar je de ontvangen tekst.",
+            Lang.T("# CW-decoder (morse)", "# CW decoder (Morse)"),
+            Lang.T("- Klik op CW-decoder (of F6): er opent een venster dat telegrafie omzet naar tekst.", "- Click CW decoder (or F6): a window opens that converts telegraphy to text."),
+            Lang.T("- Stem af op een CW-signaal; met de knoppen ga je naar de CW-delen van de amateurbanden (mode CW).", "- Tune to a CW signal; the buttons take you to the CW segments of the amateur bands (mode CW)."),
+            Lang.T("- De decoder zoekt zelf de toonhoogte en past zich aan de seinsnelheid aan (ongeveer 5 tot 50 WPM). Het groene lampje knippert mee met de morse.", "- The decoder finds the pitch itself and adapts to the keying speed (about 5 to 50 WPM). The green light flashes along with the Morse code."),
+            Lang.T("- Zijn er meerdere signalen? Klik in het spectrum op het signaal dat je wilt volgen (automatisch zoeken gaat dan uit).", "- Several signals at once? Click the signal you want to follow in the spectrum (automatic search is then switched off)."),
+            Lang.T("- Met het squelch-schuifje voorkom je tekens uit de ruis. Met Opslaan als tekst bewaar je de ontvangen tekst.", "- The squelch slider prevents characters from noise. With Save as text you save the received text."),
             "",
-            "# RTTY-decoder (radioteletype)",
-            "- Klik op RTTY-decoder (of F8): er opent een venster dat RTTY (Baudot) omzet naar tekst.",
-            "- Met de knoppen ga je naar de RTTY-delen van de amateurbanden (45,45 baud, shift 170 Hz) of naar de weerberichten van DWD Pinneberg (147,3, 4583, 7646 en 10100,8 kHz; 50 baud). Snelheid en shift worden dan vanzelf goed gezet.",
-            "- De decoder zoekt zelf de twee tonen (mark en space) en kiest zelf of de polariteit normaal of omgekeerd is. Je hoeft dus niet te letten op USB of LSB.",
-            "- Zijn er meerdere signalen? Klik in het spectrum midden tussen de twee tonen van het signaal dat je wilt volgen (automatisch afstemmen gaat dan uit).",
-            "- Met het squelch-schuifje voorkom je tekens uit de ruis. Met Opslaan als tekst bewaar je de ontvangen tekst (standaardmap: Documenten\\SDR Twente RTTY).",
+            Lang.T("# RTTY-decoder (radioteletype)", "# RTTY decoder (radioteletype)"),
+            Lang.T("- Klik op RTTY-decoder (of F8): er opent een venster dat RTTY (Baudot) omzet naar tekst.", "- Click RTTY decoder (or F8): a window opens that converts RTTY (Baudot) to text."),
+            Lang.T("- Met de knoppen ga je naar de RTTY-delen van de amateurbanden (45,45 baud, shift 170 Hz) of naar de weerberichten van DWD Pinneberg (147,3, 4583, 7646 en 10100,8 kHz; 50 baud). Snelheid en shift worden dan vanzelf goed gezet.", "- The buttons take you to the RTTY segments of the amateur bands (45.45 baud, shift 170 Hz) or to the weather reports of DWD Pinneberg (147.3, 4583, 7646 and 10100.8 kHz; 50 baud). Speed and shift are then set automatically."),
+            Lang.T("- De decoder zoekt zelf de twee tonen (mark en space) en kiest zelf of de polariteit normaal of omgekeerd is. Je hoeft dus niet te letten op USB of LSB.", "- The decoder finds the two tones (mark and space) itself and chooses whether the polarity is normal or reversed. So you do not need to worry about USB or LSB."),
+            Lang.T("- Zijn er meerdere signalen? Klik in het spectrum midden tussen de twee tonen van het signaal dat je wilt volgen (automatisch afstemmen gaat dan uit).", "- Several signals at once? Click in the spectrum midway between the two tones of the signal you want to follow (automatic tuning is then switched off)."),
+            Lang.T("- Met het squelch-schuifje voorkom je tekens uit de ruis. Met Opslaan als tekst bewaar je de ontvangen tekst (standaardmap: Documenten\\SDR Twente RTTY).", "- The squelch slider prevents characters from noise. With Save as text you save the received text (default folder: Documents\\SDR Twente RTTY)."),
             "",
-            "# Weerfax (weerkaarten)",
-            "- Klik op Weerfax (of F7): er opent een venster dat weerkaarten (HF-FAX) ontvangt.",
-            "- Met de knoppen stem je af op de weerfax-zenders van DWD Pinneberg (3855, 7880, 13882,5 kHz) en Northwood (2618,5, 4610, 8040, 11086,5 kHz). Het programma stemt automatisch 1,9 kHz lager af in USB.",
-            "- Een kaart begint vanzelf bij de starttoon, wordt uitgelijnd op de synchronisatiepulsen (inclusief correctie van scheefstand) en stopt bij de stoptoon. Een kaart duurt ongeveer 10 tot 20 minuten.",
-            "- Staat de kaart toch scheef of verschoven, stel dan Scheefstand en Verschuiven bij en klik op Opnieuw tekenen.",
-            "- Met Kaart opslaan bewaar je de kaart als PNG of JPG; met Automatisch opslaan gaat elke kaart naar de gekozen map (Map kiezen..., standaard Afbeeldingen\\SDR Twente Weerfax).",
-            "- De zenders werken volgens een vast schema; dat vind je op de websites van DWD en de Met Office.",
+            Lang.T("# Weerfax (weerkaarten)", "# Weather fax (weather charts)"),
+            Lang.T("- Klik op Weerfax (of F7): er opent een venster dat weerkaarten (HF-FAX) ontvangt.", "- Click Weather fax (or F7): a window opens that receives weather charts (HF-FAX)."),
+            Lang.T("- Met de knoppen stem je af op de weerfax-zenders van DWD Pinneberg (3855, 7880, 13882,5 kHz) en Northwood (2618,5, 4610, 8040, 11086,5 kHz). Het programma stemt automatisch 1,9 kHz lager af in USB.", "- The buttons tune to the weather fax transmitters of DWD Pinneberg (3855, 7880, 13882.5 kHz) and Northwood (2618.5, 4610, 8040, 11086.5 kHz). The program automatically tunes 1.9 kHz lower in USB."),
+            Lang.T("- Een kaart begint vanzelf bij de starttoon, wordt uitgelijnd op de synchronisatiepulsen (inclusief correctie van scheefstand) en stopt bij de stoptoon. Een kaart duurt ongeveer 10 tot 20 minuten.", "- A chart starts by itself at the start tone, is aligned to the sync pulses (including slant correction) and stops at the stop tone. A chart takes about 10 to 20 minutes."),
+            Lang.T("- Staat de kaart toch scheef of verschoven, stel dan Scheefstand en Verschuiven bij en klik op Opnieuw tekenen.", "- If the chart is still slanted or shifted, adjust Slant and Shift and click Redraw."),
+            Lang.T("- Met Kaart opslaan bewaar je de kaart als PNG of JPG; met Automatisch opslaan gaat elke kaart naar de gekozen map (Map kiezen..., standaard Afbeeldingen\\SDR Twente Weerfax).", "- With Save chart you save the chart as PNG or JPG; with Save automatically every chart goes to the chosen folder (Choose folder..., default Pictures\\SDR Twente Weerfax)."),
+            Lang.T("- De zenders werken volgens een vast schema; dat vind je op de websites van DWD en de Met Office.", "- The transmitters follow a fixed schedule, which you can find on the websites of DWD and the Met Office."),
             "",
-            "# Logboek",
-            "- Druk op \"Station loggen\" (F2). Frequentie, mode en UTC-tijd worden automatisch ingevuld; jij vult station, land, signaal en opmerkingen in.",
-            "- \"Logboek\" (F3) opent het logboekvenster. Daar kun je zoeken, bewerken (Enter), verwijderen (Delete) en met een dubbelklik op een regel afstemmen.",
-            "- Exporteren: slaat het logboek op als CSV-bestand (te openen in Excel).",
-            "- Importeren: leest een eerder ge\u00EBxporteerd CSV-bestand weer in. Regels die al in het logboek staan worden overgeslagen.",
+            Lang.T("# Logboek", "# Logbook"),
+            Lang.T("- Druk op \"Station loggen\" (F2). Frequentie, mode en UTC-tijd worden automatisch ingevuld; jij vult station, land, signaal en opmerkingen in.", "- Press \"Log station\" (F2). Frequency, mode and UTC time are filled in automatically; you fill in station, country, signal and remarks."),
+            Lang.T("- \"Logboek\" (F3) opent het logboekvenster. Daar kun je zoeken, bewerken (Enter), verwijderen (Delete) en met een dubbelklik op een regel afstemmen.", "- \"Logbook\" (F3) opens the logbook window. There you can search, edit (Enter), delete (Delete) and tune by double-clicking an entry."),
+            Lang.T("- Exporteren: slaat het logboek op als CSV-bestand (te openen in Excel).", "- Export: saves the logbook as a CSV file (can be opened in Excel)."),
+            Lang.T("- Importeren: leest een eerder ge\u00EBxporteerd CSV-bestand weer in. Regels die al in het logboek staan worden overgeslagen.", "- Import: reads a previously exported CSV file back in. Entries that are already in the logbook are skipped."),
             "",
-            "# Fluittonen wegfilteren",
-            "- In het tabblad Notch (naast Opties) zet je Fluittonen automatisch wegfilteren aan.",
-            "- Het programma zoekt dan zelf een storende, constante fluittoon (bijvoorbeeld een draaggolf) en filtert die weg; je ziet op welke frequentie. Is de toon weg, dan gaat het filter na een paar seconden vanzelf uit.",
-            "- Staat het uit, dan gaat het geluid ongewijzigd naar de luidspreker. De decoders (SSTV, FT8, CW, weerfax) krijgen altijd het onbewerkte geluid.",
+            Lang.T("# Fluittonen wegfilteren", "# Filtering out whistles"),
+            Lang.T("- In het tabblad Notch (naast Opties) zet je Fluittonen automatisch wegfilteren aan.", "- In the Notch tab (next to Options) you switch on Filter out whistles automatically."),
+            Lang.T("- Het programma zoekt dan zelf een storende, constante fluittoon (bijvoorbeeld een draaggolf) en filtert die weg; je ziet op welke frequentie. Is de toon weg, dan gaat het filter na een paar seconden vanzelf uit.", "- The program then looks for an annoying, constant whistle (for example a carrier) and filters it out; you can see on which frequency. When the tone is gone, the filter switches itself off after a few seconds."),
+            Lang.T("- Staat het uit, dan gaat het geluid ongewijzigd naar de luidspreker. De decoders (SSTV, FT8, CW, weerfax) krijgen altijd het onbewerkte geluid.", "- When it is off, the sound goes to the speaker unchanged. The decoders (SSTV, FT8, CW, weather fax) always receive the unprocessed sound."),
             "",
-            "# Opties",
-            "- Adres van de SDR-ontvanger: standaard WebSDR Twente (http://websdr.ewi.utwente.nl:8901/). Je kunt hier het adres van een andere WebSDR invullen en op Toepassen (of Enter) drukken. Met Standaard (Twente) ga je terug naar Twente. Het programma onthoudt het adres.",
-            "- Eerder gebruikte adressen staan in het rolmenu (klik op het pijltje naast het adres). Kies er een en het programma schakelt meteen over. Met de knop X haal je het gekozen adres uit de lijst.",
-            "- Afstemmen, waterval bijsnijden, S-meter en squelch werken bij WebSDR-ontvangers met dezelfde software als Twente (PA3FWM, zie websdr.org). Bij een ander soort ontvanger zet je zo nodig Alleen waterval + afstemmarkering uit.",
-            "- Geluid dempen (mute): het geluid gaat uit, opnemen blijft werken.",
-            "- Toon rechterdeel: verbergt of toont waterval en DX-cluster (compact venster).",
-            "- Alleen waterval + afstemmarkering: zet uit om de volledige WebSDR-pagina te zien.",
-            "- Rand boven/onder: toon meer of minder van de pagina rond de waterval (in pixels).",
-            "- Pagina herladen: laadt de WebSDR-pagina opnieuw.",
-            "- Map met logboek / opnamen openen.",
-            "- Pagina-info kopi\u00EBren: handig bij problemen met de weergave van de waterval.",
+            Lang.T("# Opties", "# Options"),
+            Lang.T("- Adres van de SDR-ontvanger: standaard WebSDR Twente (http://websdr.ewi.utwente.nl:8901/). Je kunt hier het adres van een andere WebSDR invullen en op Toepassen (of Enter) drukken. Met Standaard (Twente) ga je terug naar Twente. Het programma onthoudt het adres.", "- Address of the SDR receiver: WebSDR Twente by default (http://websdr.ewi.utwente.nl:8901/). You can enter the address of another WebSDR here and press Apply (or Enter). Default (Twente) takes you back to Twente. The program remembers the address."),
+            Lang.T("- Eerder gebruikte adressen staan in het rolmenu (klik op het pijltje naast het adres). Kies er een en het programma schakelt meteen over. Met de knop X haal je het gekozen adres uit de lijst.", "- Previously used addresses are in the drop-down list (click the arrow next to the address). Choose one and the program switches immediately. The X button removes the selected address from the list."),
+            Lang.T("- Afstemmen, waterval bijsnijden, S-meter en squelch werken bij WebSDR-ontvangers met dezelfde software als Twente (PA3FWM, zie websdr.org). Bij een ander soort ontvanger zet je zo nodig Alleen waterval + afstemmarkering uit.", "- Tuning, waterfall cropping, S-meter and squelch work with WebSDR receivers that use the same software as Twente (PA3FWM, see websdr.org). For another type of receiver, switch off Show only waterfall + marker if necessary."),
+            Lang.T("- Geluid dempen (mute): het geluid gaat uit, opnemen blijft werken.", "- Mute sound: the sound is switched off, recording continues to work."),
+            Lang.T("- Toon rechterdeel: verbergt of toont waterval en DX-cluster (compact venster).", "- Show right-hand side: hides or shows the waterfall and DX cluster (compact window)."),
+            Lang.T("- Alleen waterval + afstemmarkering: zet uit om de volledige WebSDR-pagina te zien.", "- Show only waterfall + marker: switch off to see the complete WebSDR page."),
+            Lang.T("- Rand boven/onder: toon meer of minder van de pagina rond de waterval (in pixels).", "- Margin top/bottom: show more or less of the page around the waterfall (in pixels)."),
+            Lang.T("- Pagina herladen: laadt de WebSDR-pagina opnieuw.", "- Reload page: loads the WebSDR page again."),
+            Lang.T("- Map met logboek / opnamen openen.", "- Open logbook folder / recordings folder."),
+            Lang.T("- Pagina-info kopi\u00EBren: handig bij problemen met de weergave van de waterval.", "- Copy page info: useful if there are problems displaying the waterfall."),
             "",
-            "# USB-dongel (RTL-SDR Blog V3 / V4)",
-            "- Je kunt ook luisteren met een eigen RTL-SDR-dongel in een USB-poort, in plaats van via een WebSDR op internet. Dat werkt met de RTL-SDR Blog V3 en V4 (en de meeste andere RTL-SDR-sticks met een R820T- of R828D-tuner).",
-            "- Eenmalig: installeer de WinUSB-driver. Download Zadig (zadig.akeo.ie), steek de dongel in, kies in Zadig Options > List All Devices, kies \"Bulk-In, Interface (Interface 0)\" (of \"RTL2838UHIDIR\"), zorg dat rechts WinUSB staat en klik op Replace Driver. Heb je SDR# al eens met deze dongel gebruikt, dan is dit al gebeurd.",
-            "- Ga naar het tabblad Opties en klik op USB-dongel koppelen. Het programma zoekt de dongel, laat zien welke het is en schakelt over. Daarna kun je met de keuze Bron van de ontvangst wisselen tussen WebSDR en USB-dongel. Kies je een WebSDR-adres, dan schakelt het programma ook terug naar de WebSDR.",
-            "- Afstemmen, geheugenplaatsen, DX-cluster, squelch, opnemen en alle decoders werken met de dongel net als met een WebSDR. In de waterval (960 kHz breed) klik je op een signaal om erop af te stemmen; de gele streep is je afstemming.",
-            "- Versterking: begin rond 30 dB. Hoort of ziet de waterval veel storing of spookstations, zet hem lager. Bij de V3 onder 24 MHz (direct sampling) heeft de versterking geen invloed.",
-            "- HF: de V4 heeft een ingebouwde upconverter en ontvangt HF zonder extra instellingen. De V3 gebruikt onder 24 MHz direct sampling; dat werkt, maar sterke zenders kunnen op een tweede plek terugkomen.",
-            "- Bias-tee: zet 4,5 V op de antenne-ingang voor een actieve antenne of voorversterker. Alleen aanzetten als je antenne daarom vraagt.",
-            "- De S-meter is bij de dongel een schatting (de dongel is niet geijkt).",
-            "- De dongel kan maar door een programma tegelijk gebruikt worden. Sluit SDR#, SDR++ en dergelijke als je de dongel hier gebruikt.",
+            Lang.T("# USB-dongel (RTL-SDR Blog V3 / V4)", "# USB dongle (RTL-SDR Blog V3 / V4)"),
+            Lang.T("- Je kunt ook luisteren met een eigen RTL-SDR-dongel in een USB-poort, in plaats van via een WebSDR op internet. Dat werkt met de RTL-SDR Blog V3 en V4 (en de meeste andere RTL-SDR-sticks met een R820T- of R828D-tuner).", "- You can also listen with your own RTL-SDR dongle in a USB port instead of via a WebSDR on the internet. This works with the RTL-SDR Blog V3 and V4 (and most other RTL-SDR sticks with an R820T or R828D tuner)."),
+            Lang.T("- Eenmalig: installeer de WinUSB-driver. Download Zadig (zadig.akeo.ie), steek de dongel in, kies in Zadig Options > List All Devices, kies \"Bulk-In, Interface (Interface 0)\" (of \"RTL2838UHIDIR\"), zorg dat rechts WinUSB staat en klik op Replace Driver. Heb je SDR# al eens met deze dongel gebruikt, dan is dit al gebeurd.", "- Once only: install the WinUSB driver. Download Zadig (zadig.akeo.ie), plug in the dongle, choose Options > List All Devices in Zadig, select \"Bulk-In, Interface (Interface 0)\" (or \"RTL2838UHIDIR\"), make sure WinUSB is shown on the right and click Replace Driver. If you have used SDR# with this dongle before, this has already been done."),
+            Lang.T("- Ga naar het tabblad Opties en klik op USB-dongel koppelen. Het programma zoekt de dongel, laat zien welke het is en schakelt over. Daarna kun je met de keuze Bron van de ontvangst wisselen tussen WebSDR en USB-dongel. Kies je een WebSDR-adres, dan schakelt het programma ook terug naar de WebSDR.", "- Go to the Options tab and click Connect USB dongle. The program looks for the dongle, shows which one it is and switches over. After that you can switch between WebSDR and USB dongle with Reception source. If you choose a WebSDR address, the program also switches back to the WebSDR."),
+            Lang.T("- Afstemmen, geheugenplaatsen, DX-cluster, squelch, opnemen en alle decoders werken met de dongel net als met een WebSDR. In de waterval (960 kHz breed) klik je op een signaal om erop af te stemmen; de gele streep is je afstemming.", "- Tuning, memories, DX cluster, squelch, recording and all decoders work with the dongle just as with a WebSDR. In the waterfall (960 kHz wide) you click a signal to tune to it; the yellow line is where you are tuned."),
+            Lang.T("- Versterking: begin rond 30 dB. Hoort of ziet de waterval veel storing of spookstations, zet hem lager. Bij de V3 onder 24 MHz (direct sampling) heeft de versterking geen invloed.", "- Gain: start around 30 dB. If you hear a lot of interference or see ghost stations in the waterfall, turn it down. With the V3 below 24 MHz (direct sampling) the gain has no effect."),
+            Lang.T("- HF: de V4 heeft een ingebouwde upconverter en ontvangt HF zonder extra instellingen. De V3 gebruikt onder 24 MHz direct sampling; dat werkt, maar sterke zenders kunnen op een tweede plek terugkomen.", "- HF: the V4 has a built-in upconverter and receives HF without extra settings. The V3 uses direct sampling below 24 MHz; that works, but strong stations may reappear in a second place."),
+            Lang.T("- Bias-tee: zet 4,5 V op de antenne-ingang voor een actieve antenne of voorversterker. Alleen aanzetten als je antenne daarom vraagt.", "- Bias tee: puts 4.5 V on the antenna input for an active antenna or preamplifier. Only switch it on if your antenna requires it."),
+            Lang.T("- De S-meter is bij de dongel een schatting (de dongel is niet geijkt).", "- With the dongle the S-meter is an estimate (the dongle is not calibrated)."),
+            Lang.T("- De dongel kan maar door een programma tegelijk gebruikt worden. Sluit SDR#, SDR++ en dergelijke als je de dongel hier gebruikt.", "- The dongle can only be used by one program at a time. Close SDR#, SDR++ and the like when you use the dongle here."),
             "",
             "# Updates",
-            "- Controleren op updates (tabblad Opties): kijkt op GitHub (github.com/staph001/SDRJST) of er een nieuwere versie is.",
-            "- Is er een nieuwe versie, dan zie je wat er nieuw is en kun je meteen bijwerken. Het programma sluit, de nieuwe versie wordt ge\u00EFnstalleerd en daarna weer gestart. Logboek, geheugenplaatsen en instellingen blijven bewaard.",
-            "- Automatisch controleren op updates: controleert bij elke start en meldt het alleen als er iets nieuws is.",
+            Lang.T("- Controleren op updates (tabblad Opties): kijkt op GitHub (github.com/staph001/SDRJST) of er een nieuwere versie is.", "- Check for updates (Options tab): checks on GitHub (github.com/staph001/SDRJST) whether there is a newer version."),
+            Lang.T("- Is er een nieuwe versie, dan zie je wat er nieuw is en kun je meteen bijwerken. Het programma sluit, de nieuwe versie wordt ge\u00EFnstalleerd en daarna weer gestart. Logboek, geheugenplaatsen en instellingen blijven bewaard.", "- If there is a new version, you see what is new and can update right away. The program closes, the new version is installed and then starts again. Logbook, memories and settings are kept."),
+            Lang.T("- Automatisch controleren op updates: controleert bij elke start en meldt het alleen als er iets nieuws is.", "- Check for updates automatically: checks at every start and only tells you when there is something new."),
             "",
-            "# Sneltoetsen",
+            Lang.T("# Taal", "# Language"),
+            Lang.T("- Met de knop EN naast de knop Ontvanger AAN zet je het programma in het Engels (en met NL weer terug). De keuze staat ook in het tabblad Opties. Het programma start daarvoor opnieuw.", "- The NL button next to the Receiver ON button switches the program to Dutch (and EN switches it back). The choice is also in the Options tab. The program restarts to do this."),
+            Lang.T("- De eerste keer volgt het programma de taal van Windows. Mappen zoals SDR Twente opnamen houden in beide talen dezelfde naam.", "- The first time, the program follows the language of Windows. Folders such as SDR Twente opnamen (recordings) keep the same name in both languages."),
+            "",
+            Lang.T("# Sneltoetsen", "# Keyboard shortcuts"),
             "- F1  Help",
-            "- F2  Station loggen",
-            "- F3  Logboek openen",
-            "- F4  SSTV-venster openen",
-            "- F5  FT8/FT4-venster openen",
-            "- F6  CW-decoder openen",
-            "- F7  Weerfax openen",
-            "- F8  RTTY-decoder openen",
-            "- Ctrl+S  Opslaan in geheugen (SAVE),  Esc  SAVE annuleren",
-            "- Pijltjes / PageUp / PageDown  afstemmen (als de draaiknop geselecteerd is)",
+            Lang.T("- F2  Station loggen", "- F2  Log station"),
+            Lang.T("- F3  Logboek openen", "- F3  Open logbook"),
+            Lang.T("- F4  SSTV-venster openen", "- F4  Open SSTV window"),
+            Lang.T("- F5  FT8/FT4-venster openen", "- F5  Open FT8/FT4 window"),
+            Lang.T("- F6  CW-decoder openen", "- F6  Open CW decoder"),
+            Lang.T("- F7  Weerfax openen", "- F7  Open weather fax"),
+            Lang.T("- F8  RTTY-decoder openen", "- F8  Open RTTY decoder"),
+            Lang.T("- Ctrl+S  Opslaan in geheugen (SAVE),  Esc  SAVE annuleren", "- Ctrl+S  Store in memory (SAVE),  Esc  cancel SAVE"),
+            Lang.T("- Pijltjes / PageUp / PageDown  afstemmen (als de draaiknop geselecteerd is)", "- Arrow keys / PageUp / PageDown  tune (when the tuning knob is selected)"),
             "",
-            "# Bestanden",
-            "- Logboek, geheugen en instellingen: %LOCALAPPDATA%\\SdrTwente",
-            "- Opnamen: Muziek\\SDR Twente opnamen",
-            "- SSTV-plaatjes: Afbeeldingen\\SDR Twente SSTV",
-            "- Weerkaarten: Afbeeldingen\\SDR Twente Weerfax",
-            "- CW-teksten: Documenten\\SDR Twente CW,  FT8-lijsten: Documenten\\SDR Twente FT8",
-            "- Verwijderen van het programma: Windows Instellingen > Apps. Je logboek en geheugen blijven bewaard.",
+            Lang.T("# Bestanden", "# Files"),
+            Lang.T("- Logboek, geheugen en instellingen: %LOCALAPPDATA%\\SdrTwente", "- Logbook, memories and settings: %LOCALAPPDATA%\\SdrTwente"),
+            Lang.T("- Opnamen: Muziek\\SDR Twente opnamen", "- Recordings: Music\\SDR Twente opnamen"),
+            Lang.T("- SSTV-plaatjes: Afbeeldingen\\SDR Twente SSTV", "- SSTV pictures: Pictures\\SDR Twente SSTV"),
+            Lang.T("- Weerkaarten: Afbeeldingen\\SDR Twente Weerfax", "- Weather charts: Pictures\\SDR Twente Weerfax"),
+            Lang.T("- CW-teksten: Documenten\\SDR Twente CW,  FT8-lijsten: Documenten\\SDR Twente FT8", "- CW texts: Documents\\SDR Twente CW,  FT8 lists: Documents\\SDR Twente FT8"),
+            Lang.T("- Verwijderen van het programma: Windows Instellingen > Apps. Je logboek en geheugen blijven bewaard.", "- Uninstalling the program: Windows Settings > Apps. Your logbook and memories are kept."),
             "",
-            "# Bronnen",
-            "- WebSDR: Universiteit Twente (PA3FWM), http://websdr.ewi.utwente.nl:8901/",
-            "- HF-condities: HamQSL.com (N0NBH)",
-            "- DX-cluster: DXSummit.fi",
+            Lang.T("# Bronnen", "# Sources"),
+            Lang.T("- WebSDR: Universiteit Twente (PA3FWM), http://websdr.ewi.utwente.nl:8901/", "- WebSDR: University of Twente (PA3FWM), http://websdr.ewi.utwente.nl:8901/"),
+            Lang.T("- HF-condities: HamQSL.com (N0NBH)", "- HF conditions: HamQSL.com (N0NBH)"),
+            Lang.T("- DX-cluster: DXSummit.fi", "- DX cluster: DXSummit.fi"),
         };
 
         public HelpForm(Icon icon)
@@ -1636,7 +1702,7 @@ namespace SdrTwente
             rtb.ScrollToCaret();
 
             var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(8) };
-            var close = new Button { Text = "Sluiten", Width = 100, Height = 28, DialogResult = DialogResult.Cancel };
+            var close = new Button { Text = Lang.T("Sluiten", "Close"), Width = 100, Height = 28, DialogResult = DialogResult.Cancel };
             close.Click += (s, e) => Close();
             bottom.Controls.Add(close);
             CancelButton = close;
@@ -1663,7 +1729,7 @@ namespace SdrTwente
 
         public QrzForm(Icon icon)
         {
-            Text = "Station opzoeken op QRZ.com - " + AppInfo.Title;
+            Text = Lang.T("Station opzoeken op QRZ.com - ", "Look up station on QRZ.com - ") + AppInfo.Title;
             Size = new Size(1100, 820);
             MinimumSize = new Size(640, 480);
             StartPosition = FormStartPosition.CenterScreen;
@@ -1673,18 +1739,18 @@ namespace SdrTwente
             Font = new Font("Segoe UI", 9f);
 
             var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, BackColor = Theme.Header, Padding = new Padding(6, 4, 6, 0), WrapContents = false };
-            var btnBack = Theme.SmallButton("\u25C0 Terug", 74);
+            var btnBack = Theme.SmallButton(Lang.T("\u25C0 Terug", "\u25C0 Back"), 74);
             btnBack.Click += (s, e) => { if (_ready && _web.CoreWebView2.CanGoBack) _web.CoreWebView2.GoBack(); };
             bar.Controls.Add(btnBack);
-            bar.Controls.Add(new Label { Text = "Roepnaam:", AutoSize = true, ForeColor = Theme.Dim, Margin = new Padding(10, 8, 4, 0) });
+            bar.Controls.Add(new Label { Text = Lang.T("Roepnaam:", "Callsign:"), AutoSize = true, ForeColor = Theme.Dim, Margin = new Padding(10, 8, 4, 0) });
             _txtCall = new TextBox { Width = 120, CharacterCasing = CharacterCasing.Upper, Margin = new Padding(0, 5, 4, 0),
                                      BackColor = Color.FromArgb(20, 22, 28), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
             _txtCall.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Lookup(_txtCall.Text, true); } };
             bar.Controls.Add(_txtCall);
-            var btnFind = Theme.SmallButton("Opzoeken", 80);
+            var btnFind = Theme.SmallButton(Lang.T("Opzoeken", "Look up"), 80);
             btnFind.Click += (s, e) => Lookup(_txtCall.Text, true);
             bar.Controls.Add(btnFind);
-            var btnBrowser = Theme.SmallButton("In browser openen", 130);
+            var btnBrowser = Theme.SmallButton(Lang.T("In browser openen", "Open in browser"), 130);
             btnBrowser.Click += (s, e) =>
             {
                 try
@@ -1696,7 +1762,7 @@ namespace SdrTwente
             };
             bar.Controls.Add(btnBrowser);
             _lblStatus = new Label { AutoSize = true, ForeColor = Theme.Dim, Margin = new Padding(12, 8, 0, 0),
-                                     Text = "Log rechtsboven op de QRZ-pagina in voor alle gegevens; het venster onthoudt je inlog." };
+                                     Text = Lang.T("Log rechtsboven op de QRZ-pagina in voor alle gegevens; het venster onthoudt je inlog.", "Log in at the top right of the QRZ page for all details; the window remembers your login.") };
             bar.Controls.Add(_lblStatus);
 
             _web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.White };
@@ -1724,7 +1790,7 @@ namespace SdrTwente
             if (!force && call == _current && (DateTime.Now - _currentAt).TotalSeconds < 3) return;
             _current = call; _currentAt = DateTime.Now;
             _txtCall.Text = call;
-            Text = call + " op QRZ.com - " + AppInfo.Title;
+            Text = call + Lang.T(" op QRZ.com - ", " on QRZ.com - ") + AppInfo.Title;
             string url = "https://www.qrz.com/db/" + Uri.EscapeDataString(call);
             if (_ready) _web.CoreWebView2.Navigate(url);
             else _pending = url;
@@ -1746,7 +1812,7 @@ namespace SdrTwente
                 _web.CoreWebView2.NavigationCompleted += (s, e) =>
                 {
                     if (!e.IsSuccess)
-                        _lblStatus.Text = "QRZ.com is niet bereikbaar (" + e.WebErrorStatus + "). Controleer de internetverbinding.";
+                        _lblStatus.Text = Lang.T("QRZ.com is niet bereikbaar (", "QRZ.com cannot be reached (") + e.WebErrorStatus + Lang.T("). Controleer de internetverbinding.", "). Check the internet connection.");
                 };
                 _ready = true;
                 _web.CoreWebView2.Navigate(_pending ?? "https://www.qrz.com/");
@@ -1754,7 +1820,7 @@ namespace SdrTwente
             }
             catch (Exception ex)
             {
-                _lblStatus.Text = "Venster kon niet starten: " + ex.Message;
+                _lblStatus.Text = Lang.T("Venster kon niet starten: ", "Window could not be started: ") + ex.Message;
             }
         }
     }
@@ -1780,7 +1846,7 @@ namespace SdrTwente
             "http://www.dxsummit.fi/api/v1/spots?limit=300",
         };
 
-        private static readonly string[] BandNames = { "Alle (0-30 MHz)", "160 m", "80 m", "60 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m", "10 m" };
+        private static readonly string[] BandNames = { Lang.T("Alle (0-30 MHz)", "All (0-30 MHz)"), "160 m", "80 m", "60 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m", "10 m" };
         private static readonly decimal[,] BandRanges =
         {
             { 0m, 30000m }, { 1800m, 2000m }, { 3500m, 3800m }, { 5250m, 5450m }, { 7000m, 7300m }, { 10100m, 10150m },
@@ -1803,25 +1869,25 @@ namespace SdrTwente
             Font = new Font("Segoe UI", 9f);
 
             var head = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 30, BackColor = Theme.Header, Padding = new Padding(4, 0, 0, 0), WrapContents = false };
-            head.Controls.Add(new Label { Text = "DX-cluster (DXSummit)", AutoSize = true, ForeColor = Theme.Title, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), Margin = new Padding(2, 7, 8, 0) });
+            head.Controls.Add(new Label { Text = Lang.T("DX-cluster (DXSummit)", "DX cluster (DXSummit)"), AutoSize = true, ForeColor = Theme.Title, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), Margin = new Padding(2, 7, 8, 0) });
             _cmbBand = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 120, Margin = new Padding(4, 4, 0, 0) };
             _cmbBand.Items.AddRange(BandNames);
             _cmbBand.SelectedIndex = 0;
             _cmbBand.SelectedIndexChanged += (s, e) => Fill();
             head.Controls.Add(_cmbBand);
-            var btn = Theme.SmallButton("Vernieuwen", 84);
+            var btn = Theme.SmallButton(Lang.T("Vernieuwen", "Refresh"), 84);
             btn.Click += async (s, e) => await RefreshAsync();
             head.Controls.Add(btn);
 
             _lblInfo = new Label { Dock = DockStyle.Bottom, Height = 20, ForeColor = Theme.Dim, Padding = new Padding(6, 3, 0, 0), Font = new Font("Segoe UI", 8f),
-                                   Text = "Klik op een roepnaam voor QRZ.com; dubbelklik op een spot om af te stemmen." };
+                                   Text = Lang.T("Klik op een roepnaam voor QRZ.com; dubbelklik op een spot om af te stemmen.", "Click a callsign for QRZ.com; double-click a spot to tune.") };
 
             _grid = new DataGridView { Dock = DockStyle.Fill };
             Theme.StyleGrid(_grid);
             _grid.Columns.Add("tijd", "UTC");
             _grid.Columns.Add("khz", "kHz");
             _grid.Columns.Add("dx", "DX");
-            _grid.Columns.Add("land", "Land");
+            _grid.Columns.Add("land", Lang.T("Land", "Country"));
             _grid.Columns.Add("info", "Info");
             _grid.Columns.Add("de", "Spotter");
             _grid.Columns["tijd"].Width = 44;
@@ -1831,13 +1897,13 @@ namespace SdrTwente
             _grid.Columns["dx"].Width = 80;
             _grid.Columns["dx"].DefaultCellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Bold | FontStyle.Underline);
             _grid.Columns["dx"].DefaultCellStyle.ForeColor = LinkColor;
-            _grid.Columns["dx"].ToolTipText = "Klik op een roepnaam om het station op QRZ.com op te zoeken";
+            _grid.Columns["dx"].ToolTipText = Lang.T("Klik op een roepnaam om het station op QRZ.com op te zoeken", "Click a callsign to look up the station on QRZ.com");
             _grid.Columns["land"].Width = 150;
             _grid.Columns["info"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
             _grid.Columns["de"].Width = 80;
             _grid.Columns["de"].DefaultCellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Underline);
             _grid.Columns["de"].DefaultCellStyle.ForeColor = LinkColor;
-            _grid.Columns["de"].ToolTipText = "Klik op de spotter om die op QRZ.com op te zoeken";
+            _grid.Columns["de"].ToolTipText = Lang.T("Klik op de spotter om die op QRZ.com op te zoeken", "Click the spotter to look them up on QRZ.com");
             _grid.ShowCellToolTips = true;
             // klik op een roepnaam (DX of spotter): opzoeken op QRZ.com
             _grid.CellClick += (s, e) =>
@@ -1859,14 +1925,14 @@ namespace SdrTwente
                 }
             };
             var menu = new ContextMenuStrip();
-            menu.Items.Add("Afstemmen", null, (s, e) => TuneSelected(false));
-            menu.Items.Add("Afstemmen en loggen...", null, (s, e) => TuneSelected(true));
-            menu.Items.Add("DX opzoeken op QRZ.com", null, (s, e) =>
+            menu.Items.Add(Lang.T("Afstemmen", "Tune"), null, (s, e) => TuneSelected(false));
+            menu.Items.Add(Lang.T("Afstemmen en loggen...", "Tune and log..."), null, (s, e) => TuneSelected(true));
+            menu.Items.Add(Lang.T("DX opzoeken op QRZ.com", "Look up DX on QRZ.com"), null, (s, e) =>
             {
                 var sp = Selected();
                 if (sp != null) _main.OpenQrz(sp.Dx);
             });
-            menu.Items.Add("Roepnaam kopi\u00EBren", null, (s, e) =>
+            menu.Items.Add(Lang.T("Roepnaam kopi\u00EBren", "Copy callsign"), null, (s, e) =>
             {
                 var sp = Selected();
                 if (sp != null) { try { Clipboard.SetText(sp.Dx); } catch (Exception) { } }
@@ -1905,7 +1971,7 @@ namespace SdrTwente
 
             if (json == null)
             {
-                _lblInfo.Text = "DX-cluster niet bereikbaar: " + (last != null ? last.Message : "?");
+                _lblInfo.Text = Lang.T("DX-cluster niet bereikbaar: ", "DX cluster cannot be reached: ") + (last != null ? last.Message : "?");
                 _busy = false;
                 return;
             }
@@ -1941,7 +2007,7 @@ namespace SdrTwente
             }
             catch (Exception ex)
             {
-                _lblInfo.Text = "Kon de spots niet lezen: " + ex.Message;
+                _lblInfo.Text = Lang.T("Kon de spots niet lezen: ", "Could not read the spots: ") + ex.Message;
             }
             _busy = false;
         }
@@ -1968,7 +2034,7 @@ namespace SdrTwente
             }
             if (keepDx == null) _grid.ClearSelection();
             if (firstRow > 0 && firstRow < _grid.Rows.Count) { try { _grid.FirstDisplayedScrollingRowIndex = firstRow; } catch (Exception) { } }
-            _lblInfo.Text = n + " spots  |  bijgewerkt " + DateTime.UtcNow.ToString("HH:mm") + " UTC  |  klik op roepnaam = QRZ.com, dubbelklik = afstemmen";
+            _lblInfo.Text = n + Lang.T(" spots  |  bijgewerkt ", " spots  |  updated ") + DateTime.UtcNow.ToString("HH:mm") + Lang.T(" UTC  |  klik op roepnaam = QRZ.com, dubbelklik = afstemmen", " UTC  |  click callsign = QRZ.com, double-click = tune");
         }
 
         private static readonly Color LinkColor = Color.FromArgb(120, 180, 255);
@@ -1992,7 +2058,7 @@ namespace SdrTwente
             if (s == null) return;
             string mode = GuessMode(s.Khz, s.Info);
             _main.TuneTo(s.Khz, mode);
-            if (log) _main.LogStation(this, s.Khz, mode, s.Dx, s.Country, s.Info + (s.Spotter.Length > 0 ? " (spot door " + s.Spotter + ")" : ""));
+            if (log) _main.LogStation(this, s.Khz, mode, s.Dx, s.Country, s.Info + (s.Spotter.Length > 0 ? Lang.T(" (spot door ", " (spotted by ") + s.Spotter + ")" : ""));
         }
 
         // DXSummit geeft geen mode mee: afleiden uit de info-tekst of het bandplan.
@@ -2040,7 +2106,7 @@ namespace SdrTwente
         private bool _ready;
         private readonly Label _status;
         private readonly Timer _watch;
-        private string _stage = "starten";
+        private string _stage = Lang.T("starten", "starting");
 
         public static string SstvDir
         {
@@ -2092,7 +2158,7 @@ namespace SdrTwente
             {
                 Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
                 ForeColor = Color.Gainsboro, BackColor = Color.FromArgb(28, 31, 38),
-                Font = new Font("Segoe UI", 11f), Text = title + " wordt geladen...",
+                Font = new Font("Segoe UI", 11f), Text = title + Lang.T(" wordt geladen...", " is loading..."),
                 Padding = new Padding(40),
             };
             _status.Click += (s, e) => { if (_ready) _status.Visible = false; };
@@ -2103,8 +2169,8 @@ namespace SdrTwente
             {
                 _watch.Stop();
                 if (!_ready)
-                    ShowStatus("Het venster laadt niet: het blijft hangen bij \"" + _stage + "\".\n\n" +
-                        "Sluit dit venster en open het opnieuw. Helpt dat niet, maak dan een schermafdruk van deze melding.");
+                    ShowStatus(Lang.T("Het venster laadt niet: het blijft hangen bij \"", "The window is not loading: it is stuck at \"") + _stage + "\".\n\n" +
+                        Lang.T("Sluit dit venster en open het opnieuw. Helpt dat niet, maak dan een schermafdruk van deze melding.", "Close this window and open it again. If that does not help, take a screenshot of this message."));
             };
             Load += async (s, e) => { _watch.Start(); await InitAsync(); };
             FormClosed += (s, e) => { _watch.Stop(); _watch.Dispose(); };
@@ -2113,7 +2179,7 @@ namespace SdrTwente
         private void ShowStatus(string text)
         {
             if (IsDisposed) return;
-            _status.Text = text + (_ready ? "\n\n(Klik om deze melding te sluiten.)" : "");
+            _status.Text = text + (_ready ? Lang.T("\n\n(Klik om deze melding te sluiten.)", "\n\n(Click to close this message.)") : "");
             _status.Visible = true;
             _status.BringToFront();
         }
@@ -2134,7 +2200,7 @@ namespace SdrTwente
         {
             using (var dlg = new FolderBrowserDialog())
             {
-                dlg.Description = "Kies de map waarin de afbeeldingen worden opgeslagen (ook bij automatisch opslaan):";
+                dlg.Description = Lang.T("Kies de map waarin de afbeeldingen worden opgeslagen (ook bij automatisch opslaan):", "Choose the folder where the pictures are saved (also when saving automatically):");
                 dlg.ShowNewFolderButton = true;
                 try { Directory.CreateDirectory(_saveDir); dlg.SelectedPath = _saveDir; } catch (Exception) { }
                 if (dlg.ShowDialog(this) != DialogResult.OK || string.IsNullOrEmpty(dlg.SelectedPath)) return;
@@ -2146,7 +2212,7 @@ namespace SdrTwente
                 }
                 catch (Exception) { }
                 Post("dir:" + _saveDir);
-                Post("info:Afbeeldingen worden voortaan opgeslagen in: " + _saveDir);
+                Post(Lang.T("info:Afbeeldingen worden voortaan opgeslagen in: ", "info:Pictures will now be saved in: ") + _saveDir);
             }
         }
 
@@ -2157,16 +2223,16 @@ namespace SdrTwente
                 string full = Path.GetFullPath(path);
                 string ext = Path.GetExtension(full).ToLowerInvariant();
                 if (!File.Exists(full) || (ext != ".png" && ext != ".jpg" && ext != ".jpeg")) return;
-                if (MessageBox.Show(this, "Het plaatje is uit de lijst gehaald.\n\nOok het opgeslagen bestand naar de Prullenbak verplaatsen?\n\n" + full,
-                        "Plaatje weggooien", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                if (MessageBox.Show(this, Lang.T("Het plaatje is uit de lijst gehaald.\n\nOok het opgeslagen bestand naar de Prullenbak verplaatsen?\n\n", "The picture has been removed from the list.\n\nAlso move the saved file to the Recycle Bin?\n\n") + full,
+                        Lang.T("Plaatje weggooien", "Discard picture"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
                 Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(full,
                     Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
                     Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
-                Post("info:Bestand naar de Prullenbak verplaatst: " + full);
+                Post(Lang.T("info:Bestand naar de Prullenbak verplaatst: ", "info:File moved to the Recycle Bin: ") + full);
             }
             catch (Exception ex)
             {
-                Post("info:Verwijderen mislukt: " + ex.Message);
+                Post(Lang.T("info:Verwijderen mislukt: ", "info:Deleting failed: ") + ex.Message);
             }
         }
 
@@ -2174,14 +2240,14 @@ namespace SdrTwente
         {
             try
             {
-                _stage = "WebView2 starten";
+                _stage = Lang.T("WebView2 starten", "starting WebView2");
                 var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Util.DataDir, _envFolder));
-                _stage = "WebView2 koppelen";
+                _stage = Lang.T("WebView2 koppelen", "connecting WebView2");
                 await _web.EnsureCoreWebView2Async(env);
                 _web.CoreWebView2.ProcessFailed += (s, e) =>
                 {
                     _ready = false;
-                    ShowStatus("Het venster is vastgelopen (" + e.ProcessFailedKind + ").\n\nSluit dit venster en open het opnieuw.");
+                    ShowStatus(Lang.T("Het venster is vastgelopen (", "The window has crashed (") + e.ProcessFailedKind + Lang.T(").\n\nSluit dit venster en open het opnieuw.", ").\n\nClose this window and open it again."));
                 };
                 _web.CoreWebView2.Settings.IsStatusBarEnabled = false;
                 _web.CoreWebView2.WebMessageReceived += OnMessage;
@@ -2189,19 +2255,19 @@ namespace SdrTwente
                 {
                     _ready = e.IsSuccess;
                     if (_ready) { _status.Visible = false; Post("dir:" + _saveDir); }
-                    else ShowStatus("De pagina " + _htmlFile + " kon niet worden geladen (" + e.WebErrorStatus + ").");
+                    else ShowStatus(Lang.T("De pagina ", "The page ") + _htmlFile + Lang.T(" kon niet worden geladen (", " could not be loaded (") + e.WebErrorStatus + ").");
                 };
-                _stage = "pagina laden";
+                _stage = Lang.T("pagina laden", "loading page");
                 string html = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, _htmlFile);
                 if (File.Exists(html))
-                    _web.CoreWebView2.Navigate(new Uri(html).AbsoluteUri);
+                    _web.CoreWebView2.Navigate(new Uri(html).AbsoluteUri + "?lang=" + Lang.Code);
                 else
                     _web.CoreWebView2.NavigateToString("<body style='background:#1c1f26;color:#ddd;font-family:Segoe UI'>" +
-                        "<h3>" + _htmlFile + " ontbreekt</h3><p>Voer het installatiebestand opnieuw uit.</p></body>");
+                        "<h3>" + _htmlFile + Lang.T(" ontbreekt</h3><p>Voer het installatiebestand opnieuw uit.</p></body>", " is missing</h3><p>Run the installation file again.</p></body>"));
             }
             catch (Exception ex)
             {
-                ShowStatus("Venster kon niet starten (" + _stage + "):\n" + ex.Message);
+                ShowStatus(Lang.T("Venster kon niet starten (", "Window could not be started (") + _stage + "):\n" + ex.Message);
             }
         }
 
@@ -2226,7 +2292,7 @@ namespace SdrTwente
         private static string SafeName(string name)
         {
             foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
-            return name.Length == 0 ? "bestand" : name;
+            return name.Length == 0 ? Lang.T("bestand", "file") : name;
         }
 
         private void OnMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -2237,7 +2303,7 @@ namespace SdrTwente
 
             if (m.StartsWith("jserror:"))
             {
-                ShowStatus("Fout in " + _htmlFile + ":\n" + m.Substring(8) + "\n\nMaak een schermafdruk van deze melding.");
+                ShowStatus(Lang.T("Fout in ", "Error in ") + _htmlFile + ":\n" + m.Substring(8) + Lang.T("\n\nMaak een schermafdruk van deze melding.", "\n\nTake a screenshot of this message."));
                 return;
             }
 
@@ -2262,10 +2328,10 @@ namespace SdrTwente
                     }
                     using (var dlg = new SaveFileDialog())
                     {
-                        dlg.Title = "Afbeelding opslaan";
+                        dlg.Title = Lang.T("Afbeelding opslaan", "Save picture");
                         dlg.InitialDirectory = _saveDir;
                         dlg.FileName = name + ".png";
-                        dlg.Filter = "PNG-afbeelding (*.png)|*.png|JPEG-afbeelding (*.jpg)|*.jpg";
+                        dlg.Filter = Lang.T("PNG-afbeelding (*.png)|*.png|JPEG-afbeelding (*.jpg)|*.jpg", "PNG image (*.png)|*.png|JPEG image (*.jpg)|*.jpg");
                         if (dlg.ShowDialog(this) != DialogResult.OK) return;
                         if (dlg.FilterIndex == 2 || dlg.FileName.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase))
                         {
@@ -2277,7 +2343,7 @@ namespace SdrTwente
                         Post("saved:" + dlg.FileName);
                     }
                 }
-                catch (Exception ex) { Post("info:Opslaan mislukt: " + ex.Message); }
+                catch (Exception ex) { Post(Lang.T("info:Opslaan mislukt: ", "info:Saving failed: ") + ex.Message); }
             }
             else if (m.StartsWith("savetext:"))
             {
@@ -2289,16 +2355,16 @@ namespace SdrTwente
                     Directory.CreateDirectory(_saveDir);
                     using (var dlg = new SaveFileDialog())
                     {
-                        dlg.Title = "Lijst opslaan";
+                        dlg.Title = Lang.T("Lijst opslaan", "Save list");
                         dlg.InitialDirectory = _saveDir;
                         dlg.FileName = SafeName(rest.Substring(0, bar)) + ".txt";
-                        dlg.Filter = "Tekstbestand (*.txt)|*.txt";
+                        dlg.Filter = Lang.T("Tekstbestand (*.txt)|*.txt", "Text file (*.txt)|*.txt");
                         if (dlg.ShowDialog(this) != DialogResult.OK) return;
                         File.WriteAllText(dlg.FileName, rest.Substring(bar + 1), new UTF8Encoding(true));
-                        Post("info:Opgeslagen: " + dlg.FileName);
+                        Post(Lang.T("info:Opgeslagen: ", "info:Saved: ") + dlg.FileName);
                     }
                 }
-                catch (Exception ex) { Post("info:Opslaan mislukt: " + ex.Message); }
+                catch (Exception ex) { Post(Lang.T("info:Opslaan mislukt: ", "info:Saving failed: ") + ex.Message); }
             }
             else if (m.StartsWith("tune:"))
             {
@@ -2307,7 +2373,7 @@ namespace SdrTwente
                 if (p.Length >= 3 && decimal.TryParse(p[1], NumberStyles.Float, Util.Inv, out khz))
                 {
                     _main.TuneTo(khz, p[2]);
-                    Post("info:Afgestemd op " + Util.Khz(khz) + " kHz " + Util.ModeLabel(p[2]) + ".");
+                    Post(Lang.T("info:Afgestemd op ", "info:Tuned to ") + Util.Khz(khz) + " kHz " + Util.ModeLabel(p[2]) + ".");
                 }
             }
             else if (m.StartsWith("log:"))
@@ -2383,7 +2449,7 @@ namespace SdrTwente
                 case 4: return "FC2580";
                 case 5: return "R820T";
                 case 6: return "R828D";
-                default: return "onbekend";
+                default: return Lang.T("onbekend", "unknown");
             }
         }
 
@@ -2401,12 +2467,12 @@ namespace SdrTwente
         {
             switch (r)
             {
-                case -3: return "Geen toegang tot de dongel (fout -3). Installeer de WinUSB-driver met Zadig, of start het programma opnieuw.";
-                case -4: return "De dongel is losgekoppeld (fout -4).";
-                case -5: return "De dongel is niet gevonden (fout -5).";
-                case -6: return "De dongel is al in gebruik door een ander programma, bijvoorbeeld SDR# of SDR++ (fout -6). Sluit dat programma eerst.";
-                case -12: return "De dongel heeft nog niet de juiste driver (fout -12). Installeer de WinUSB-driver met Zadig (zie Help).";
-                default: return "De dongel kon niet worden geopend (fout " + r + "). Controleer de WinUSB-driver (Zadig) en of geen ander programma de dongel gebruikt.";
+                case -3: return Lang.T("Geen toegang tot de dongel (fout -3). Installeer de WinUSB-driver met Zadig, of start het programma opnieuw.", "No access to the dongle (error -3). Install the WinUSB driver with Zadig, or restart the program.");
+                case -4: return Lang.T("De dongel is losgekoppeld (fout -4).", "The dongle has been disconnected (error -4).");
+                case -5: return Lang.T("De dongel is niet gevonden (fout -5).", "The dongle was not found (error -5).");
+                case -6: return Lang.T("De dongel is al in gebruik door een ander programma, bijvoorbeeld SDR# of SDR++ (fout -6). Sluit dat programma eerst.", "The dongle is already in use by another program, for example SDR# or SDR++ (error -6). Close that program first.");
+                case -12: return Lang.T("De dongel heeft nog niet de juiste driver (fout -12). Installeer de WinUSB-driver met Zadig (zie Help).", "The dongle does not have the right driver yet (error -12). Install the WinUSB driver with Zadig (see Help).");
+                default: return Lang.T("De dongel kon niet worden geopend (fout ", "The dongle could not be opened (error ") + r + Lang.T("). Controleer de WinUSB-driver (Zadig) en of geen ander programma de dongel gebruikt.", "). Check the WinUSB driver (Zadig) and whether another program is using the dongle.");
             }
         }
     }
@@ -2808,7 +2874,7 @@ namespace SdrTwente
                 uint count = RtlNative.rtlsdr_get_device_count();
                 if (count == 0)
                 {
-                    info.Error = "Geen RTL-SDR-dongel gevonden.\n\nZit de dongel in een USB-poort? Is de WinUSB-driver met Zadig geinstalleerd? (zie Help)";
+                    info.Error = Lang.T("Geen RTL-SDR-dongel gevonden.\n\nZit de dongel in een USB-poort? Is de WinUSB-driver met Zadig geinstalleerd? (zie Help)", "No RTL-SDR dongle found.\n\nIs the dongle plugged into a USB port? Has the WinUSB driver been installed with Zadig? (see Help)");
                     return info;
                 }
                 IntPtr dev;
@@ -2823,15 +2889,15 @@ namespace SdrTwente
             }
             catch (DllNotFoundException)
             {
-                info.Error = "Het bestand rtlsdr.dll ontbreekt in de programmamap.\nVoer het installatiebestand opnieuw uit (het haalt de RTL-SDR Blog-driver op).";
+                info.Error = Lang.T("Het bestand rtlsdr.dll ontbreekt in de programmamap.\nVoer het installatiebestand opnieuw uit (het haalt de RTL-SDR Blog-driver op).", "The file rtlsdr.dll is missing from the program folder.\nRun the installation file again (it downloads the RTL-SDR Blog driver).");
             }
             catch (BadImageFormatException)
             {
-                info.Error = "Het bestand rtlsdr.dll past niet bij deze Windows-versie (32/64 bit).\nVoer het installatiebestand opnieuw uit.";
+                info.Error = Lang.T("Het bestand rtlsdr.dll past niet bij deze Windows-versie (32/64 bit).\nVoer het installatiebestand opnieuw uit.", "The file rtlsdr.dll does not match this Windows version (32/64 bit).\nRun the installation file again.");
             }
             catch (Exception ex)
             {
-                info.Error = "Fout bij het zoeken van de dongel: " + ex.Message;
+                info.Error = Lang.T("Fout bij het zoeken van de dongel: ", "Error while looking for the dongle: ") + ex.Message;
             }
             return info;
         }
@@ -2860,7 +2926,7 @@ namespace SdrTwente
             try
             {
                 if (RtlNative.rtlsdr_get_device_count() == 0)
-                    return "Geen RTL-SDR-dongel gevonden.\n\nZit de dongel in een USB-poort? Is de WinUSB-driver met Zadig geinstalleerd? (zie Help)";
+                    return Lang.T("Geen RTL-SDR-dongel gevonden.\n\nZit de dongel in een USB-poort? Is de WinUSB-driver met Zadig geinstalleerd? (zie Help)", "No RTL-SDR dongle found.\n\nIs the dongle plugged into a USB port? Has the WinUSB driver been installed with Zadig? (see Help)");
                 IntPtr dev;
                 int r = RtlNative.rtlsdr_open(out dev, 0);
                 if (r < 0 || dev == IntPtr.Zero) return RtlNative.OpenError(r);
@@ -2871,22 +2937,22 @@ namespace SdrTwente
                 _gains = info.Gains;
                 RtlNative.rtlsdr_set_agc_mode(dev, 0);                 // RTL-AGC uit (werkt niet goed op de V4)
                 r = RtlNative.rtlsdr_set_sample_rate(dev, (uint)UsbDsp.InRate);
-                if (r < 0) { Close(); return "De dongel accepteert de samplefrequentie niet (fout " + r + ")."; }
+                if (r < 0) { Close(); return Lang.T("De dongel accepteert de samplefrequentie niet (fout ", "The dongle does not accept the sample rate (error ") + r + ")."; }
             }
             catch (DllNotFoundException)
             {
                 Close();
-                return "Het bestand rtlsdr.dll ontbreekt in de programmamap.\nVoer het installatiebestand opnieuw uit (het haalt de RTL-SDR Blog-driver op).";
+                return Lang.T("Het bestand rtlsdr.dll ontbreekt in de programmamap.\nVoer het installatiebestand opnieuw uit (het haalt de RTL-SDR Blog-driver op).", "The file rtlsdr.dll is missing from the program folder.\nRun the installation file again (it downloads the RTL-SDR Blog driver).");
             }
             catch (BadImageFormatException)
             {
                 Close();
-                return "Het bestand rtlsdr.dll past niet bij deze Windows-versie (32/64 bit).\nVoer het installatiebestand opnieuw uit.";
+                return Lang.T("Het bestand rtlsdr.dll past niet bij deze Windows-versie (32/64 bit).\nVoer het installatiebestand opnieuw uit.", "The file rtlsdr.dll does not match this Windows version (32/64 bit).\nRun the installation file again.");
             }
             catch (Exception ex)
             {
                 Close();
-                return "Fout bij openen van de dongel: " + ex.Message;
+                return Lang.T("Fout bij openen van de dongel: ", "Error opening the dongle: ") + ex.Message;
             }
             lock (_lock) { _dirtyFreq = _dirtyGain = _dirtyPpm = _dirtyBias = true; _centerHz = 0; }
             _stop = false;
@@ -2974,7 +3040,7 @@ namespace SdrTwente
                     int r = RtlNative.rtlsdr_set_center_freq(_dev, (uint)c);
                     System.Threading.Interlocked.Exchange(ref _centerHz, c);
                     DirectSampling = RtlNative.rtlsdr_get_direct_sampling(_dev) > 0;
-                    if (r < 0) { var f = Failed; if (f != null) f("De dongel kan niet afstemmen op " + (c / 1000) + " kHz (fout " + r + ")."); }
+                    if (r < 0) { var f = Failed; if (f != null) f(Lang.T("De dongel kan niet afstemmen op ", "The dongle cannot tune to ") + (c / 1000) + Lang.T(" kHz (fout ", " kHz (error ") + r + ")."); }
                 }
                 _dsp.SetTune(tuned - c, mode);
             }
@@ -2996,7 +3062,7 @@ namespace SdrTwente
                     int r = RtlNative.rtlsdr_read_sync(_dev, buf, ReadLen, out got);
                     if (r < 0 || got <= 0)
                     {
-                        if (++errors >= 5) { var f = Failed; if (f != null) f("De verbinding met de dongel is verbroken (fout " + r + "). Is hij losgetrokken?"); return; }
+                        if (++errors >= 5) { var f = Failed; if (f != null) f(Lang.T("De verbinding met de dongel is verbroken (fout ", "The connection to the dongle was lost (error ") + r + Lang.T("). Is hij losgetrokken?", "). Has it been unplugged?")); return; }
                         System.Threading.Thread.Sleep(50);
                         continue;
                     }
@@ -3024,7 +3090,7 @@ namespace SdrTwente
             catch (Exception ex)
             {
                 var f = Failed;
-                if (f != null) f("Fout bij het uitlezen van de dongel: " + ex.Message);
+                if (f != null) f(Lang.T("Fout bij het uitlezen van de dongel: ", "Error reading from the dongle: ") + ex.Message);
             }
         }
 
@@ -3047,7 +3113,7 @@ namespace SdrTwente
         {
             get
             {
-                if (_usbMode) return _usbModel.Length > 0 ? _usbModel : "USB-dongel (RTL-SDR)";
+                if (_usbMode) return _usbModel.Length > 0 ? _usbModel : Lang.T("USB-dongel (RTL-SDR)", "USB dongle (RTL-SDR)");
                 return IsDefaultSdr ? "WebSDR Twente" : SdrHost(_sdrUrl);
             }
         }
@@ -3059,18 +3125,18 @@ namespace SdrTwente
         private static readonly Preset[] Presets =
         {
             new Preset("BBC Radio 4 - 198 kHz AM",      198.0,  "am"),
-            new Preset("Lange golf NDB - 300 kHz CW",   300.0,  "cw"),
-            new Preset("Middengolf - 747 kHz AM",       747.0,  "am"),
+            new Preset(Lang.T("Lange golf NDB - 300 kHz CW", "Longwave NDB - 300 kHz CW"),   300.0,  "cw"),
+            new Preset(Lang.T("Middengolf - 747 kHz AM", "Medium wave - 747 kHz AM"),       747.0,  "am"),
             new Preset("160 m - 1840 kHz LSB",         1840.0,  "lsb"),
             new Preset("80 m - 3650 kHz LSB",          3650.0,  "lsb"),
             new Preset("80 m FT8 - 3573 kHz USB",      3573.0,  "usb"),
             new Preset("60 m - 5360 kHz USB",          5360.0,  "usb"),
-            new Preset("49 m omroep - 6070 kHz AM",    6070.0,  "am"),
+            new Preset(Lang.T("49 m omroep - 6070 kHz AM", "49 m broadcast - 6070 kHz AM"),    6070.0,  "am"),
             new Preset("40 m - 7100 kHz LSB",          7100.0,  "lsb"),
             new Preset("40 m FT8 - 7074 kHz USB",      7074.0,  "usb"),
-            new Preset("41 m omroep - 7300 kHz AM",    7300.0,  "am"),
-            new Preset("31 m omroep - 9500 kHz AM",    9500.0,  "am"),
-            new Preset("Tijdsein - 10000 kHz AM",     10000.0,  "am"),
+            new Preset(Lang.T("41 m omroep - 7300 kHz AM", "41 m broadcast - 7300 kHz AM"),    7300.0,  "am"),
+            new Preset(Lang.T("31 m omroep - 9500 kHz AM", "31 m broadcast - 9500 kHz AM"),    9500.0,  "am"),
+            new Preset(Lang.T("Tijdsein - 10000 kHz AM", "Time signal - 10000 kHz AM"),     10000.0,  "am"),
             new Preset("30 m CW - 10110 kHz",         10110.0,  "cw"),
             new Preset("20 m - 14200 kHz USB",        14200.0,  "usb"),
             new Preset("20 m FT8 - 14074 kHz USB",    14074.0,  "usb"),
@@ -3302,7 +3368,7 @@ namespace SdrTwente
             if (Array.IndexOf(Modes, mode) >= 0) { _currentMode = mode; SelectModeButton(mode); }
             _updatingFromPage = false;
             _lastUserChange = DateTime.Now;
-            if (!_receiverOn) SetStatus("Ingesteld op " + Util.Khz(khz) + " kHz. Zet de ontvanger aan om te luisteren.");
+            if (!_receiverOn) SetStatus(Lang.T("Ingesteld op ", "Set to ") + Util.Khz(khz) + Lang.T(" kHz. Zet de ontvanger aan om te luisteren.", " kHz. Switch the receiver on to listen."));
             await TuneAsync();
         }
 
@@ -3331,12 +3397,12 @@ namespace SdrTwente
                     try
                     {
                         Logbook.Save();
-                        SetStatus("Gelogd: " + Util.Khz(entry.Khz) + " kHz " + Util.ModeLabel(entry.Mode) +
+                        SetStatus(Lang.T("Gelogd: ", "Logged: ") + Util.Khz(entry.Khz) + " kHz " + Util.ModeLabel(entry.Mode) +
                                   (entry.Station.Length > 0 ? " - " + entry.Station : "") + ".");
                     }
                     catch (Exception ex)
                     {
-                        MessageBox.Show(this, "Logboek opslaan mislukt: " + ex.Message, "Fout",
+                        MessageBox.Show(this, Lang.T("Logboek opslaan mislukt: ", "Saving the logbook failed: ") + ex.Message, Lang.T("Fout", "Error"),
                             MessageBoxButtons.OK, MessageBoxIcon.Error);
                     }
                 }
@@ -3347,7 +3413,7 @@ namespace SdrTwente
         {
             if (_sstvForm == null || _sstvForm.IsDisposed)
             {
-                _sstvForm = new ToolForm(this, Icon, "SSTV-ontvangst", "sstv.html", "WebView2-sstv", ToolForm.SstvDir);
+                _sstvForm = new ToolForm(this, Icon, Lang.T("SSTV-ontvangst", "SSTV reception"), "sstv.html", "WebView2-sstv", ToolForm.SstvDir);
                 _sstvForm.FormClosed += async (s, e) =>
                 {
                     _sstvForm = null;
@@ -3361,7 +3427,7 @@ namespace SdrTwente
                 _sstvForm.Activate();
             }
             await EnableSstvFeedAsync();
-            if (!_receiverOn) SetStatus("SSTV-venster geopend. Zet de ontvanger aan en stem af op een SSTV-frequentie.");
+            if (!_receiverOn) SetStatus(Lang.T("SSTV-venster geopend. Zet de ontvanger aan en stem af op een SSTV-frequentie.", "SSTV window opened. Switch the receiver on and tune to an SSTV frequency."));
         }
 
         private async Task EnableSstvFeedAsync()
@@ -3378,7 +3444,7 @@ namespace SdrTwente
         {
             if (_cwForm == null || _cwForm.IsDisposed)
             {
-                _cwForm = new ToolForm(this, Icon, "CW-decoder", "cw.html", "WebView2-cw", ToolForm.CwDir);
+                _cwForm = new ToolForm(this, Icon, Lang.T("CW-decoder", "CW decoder"), "cw.html", "WebView2-cw", ToolForm.CwDir);
                 _cwForm.Size = new Size(1100, 700);
                 _cwForm.FormClosed += async (s, e) =>
                 {
@@ -3393,14 +3459,14 @@ namespace SdrTwente
                 _cwForm.Activate();
             }
             await EnableSstvFeedAsync();
-            if (!_receiverOn) SetStatus("CW-venster geopend. Zet de ontvanger aan en stem af op een telegrafiesignaal (mode CW).");
+            if (!_receiverOn) SetStatus(Lang.T("CW-venster geopend. Zet de ontvanger aan en stem af op een telegrafiesignaal (mode CW).", "CW window opened. Switch the receiver on and tune to a telegraphy signal (mode CW)."));
         }
 
         private async Task OpenRttyAsync()
         {
             if (_rttyForm == null || _rttyForm.IsDisposed)
             {
-                _rttyForm = new ToolForm(this, Icon, "RTTY-decoder", "rtty.html", "WebView2-rtty", ToolForm.RttyDir);
+                _rttyForm = new ToolForm(this, Icon, Lang.T("RTTY-decoder", "RTTY decoder"), "rtty.html", "WebView2-rtty", ToolForm.RttyDir);
                 _rttyForm.Size = new Size(1150, 720);
                 _rttyForm.FormClosed += async (s, e) =>
                 {
@@ -3415,14 +3481,14 @@ namespace SdrTwente
                 _rttyForm.Activate();
             }
             await EnableSstvFeedAsync();
-            if (!_receiverOn) SetStatus("RTTY-venster geopend. Zet de ontvanger aan en stem af op een RTTY-signaal (USB of LSB).");
+            if (!_receiverOn) SetStatus(Lang.T("RTTY-venster geopend. Zet de ontvanger aan en stem af op een RTTY-signaal (USB of LSB).", "RTTY window opened. Switch the receiver on and tune to an RTTY signal (USB or LSB)."));
         }
 
         private async Task OpenFaxAsync()
         {
             if (_faxForm == null || _faxForm.IsDisposed)
             {
-                _faxForm = new ToolForm(this, Icon, "Weerfax", "fax.html", "WebView2-fax", ToolForm.FaxDir);
+                _faxForm = new ToolForm(this, Icon, Lang.T("Weerfax", "Weather fax"), "fax.html", "WebView2-fax", ToolForm.FaxDir);
                 _faxForm.FormClosed += async (s, e) =>
                 {
                     _faxForm = null;
@@ -3436,7 +3502,7 @@ namespace SdrTwente
                 _faxForm.Activate();
             }
             await EnableSstvFeedAsync();
-            if (!_receiverOn) SetStatus("Weerfax-venster geopend. Zet de ontvanger aan en kies een weerfax-zender.");
+            if (!_receiverOn) SetStatus(Lang.T("Weerfax-venster geopend. Zet de ontvanger aan en kies een weerfax-zender.", "Weather fax window opened. Switch the receiver on and choose a weather fax transmitter."));
         }
 
         private async Task OpenFt8Async()
@@ -3457,7 +3523,26 @@ namespace SdrTwente
                 _ft8Form.Activate();
             }
             await EnableSstvFeedAsync();
-            if (!_receiverOn) SetStatus("FT8/FT4-venster geopend. Zet de ontvanger aan en stem af op een FT8-frequentie (USB).");
+            if (!_receiverOn) SetStatus(Lang.T("FT8/FT4-venster geopend. Zet de ontvanger aan en stem af op een FT8-frequentie (USB).", "FT8/FT4 window opened. Switch the receiver on and tune to an FT8 frequency (USB)."));
+        }
+
+        // Andere taal kiezen: vragen, bewaren en het programma opnieuw starten.
+        // Instellingen, geheugen en een lopende opname worden bij het sluiten bewaard.
+        private bool SwitchLanguage(string code)
+        {
+            string q = code == "en"
+                ? "Switch to English?\n\nThe program will restart."
+                : "Overschakelen naar Nederlands?\n\nHet programma start opnieuw.";
+            if (_recording) q += code == "en" ? "\nThe current recording will be stopped and saved." : "\nDe lopende opname wordt gestopt en opgeslagen.";
+            if (MessageBox.Show(this, q, "Taal / Language", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return false;
+            if (!Lang.Save(code))
+            {
+                MessageBox.Show(this, Lang.T("De taalkeuze kon niet worden opgeslagen.", "The language choice could not be saved."),
+                    "Taal / Language", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+            Application.Restart();
+            return true;
         }
 
         private void OpenHelp()
@@ -3515,9 +3600,9 @@ namespace SdrTwente
 
             // -- onderste deel: tabbladen ---------------------------------
             var tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(5, 4) };
-            var tabMem = new TabPage("Condities") { BackColor = BgDark, ForeColor = Color.Gainsboro };
-            var tabFreq = new TabPage("Frequentie") { BackColor = BgDark, ForeColor = Color.Gainsboro };
-            var tabOpt = new TabPage("Opties") { BackColor = BgDark, ForeColor = Color.Gainsboro };
+            var tabMem = new TabPage(Lang.T("Condities", "Conditions")) { BackColor = BgDark, ForeColor = Color.Gainsboro };
+            var tabFreq = new TabPage(Lang.T("Frequentie", "Frequency")) { BackColor = BgDark, ForeColor = Color.Gainsboro };
+            var tabOpt = new TabPage(Lang.T("Opties", "Options")) { BackColor = BgDark, ForeColor = Color.Gainsboro };
             tabs.TabPages.Add(tabMem);
             tabs.TabPages.Add(tabFreq);
             tabs.TabPages.Add(tabOpt);
@@ -3541,9 +3626,9 @@ namespace SdrTwente
 
             _btnPower = new Button
             {
-                Text = "\u25B6  Ontvanger AAN",
-                Width = 238, Height = 52,
-                Font = new Font("Segoe UI", 13f, FontStyle.Bold),
+                Text = Lang.T("\u25B6  Ontvanger AAN", "\u25B6  Receiver ON"),
+                Width = 190, Height = 52,
+                Font = new Font("Segoe UI", 11.5f, FontStyle.Bold),
                 BackColor = Color.FromArgb(40, 140, 70),
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
@@ -3560,9 +3645,21 @@ namespace SdrTwente
             };
             btnHelp.FlatAppearance.BorderSize = 0;
             btnHelp.Click += (s, e) => OpenHelp();
-            _tips.SetToolTip(btnHelp, "Help en uitleg (F1)");
+            _tips.SetToolTip(btnHelp, Lang.T("Help en uitleg (F1)", "Help and explanation (F1)"));
             var powerRow = new FlowLayoutPanel { Width = 290, Height = 52, Margin = new Padding(0, 0, 0, 8) };
             powerRow.Controls.Add(_btnPower);
+            // taalknop: toont de taal waarnaar je overschakelt
+            var btnLang = new Button
+            {
+                Text = Lang.IsEnglish ? "NL" : "EN", Width = 44, Height = 52,
+                Font = new Font("Segoe UI", 11f, FontStyle.Bold),
+                BackColor = Color.FromArgb(55, 60, 72), ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 0, 4, 0),
+            };
+            btnLang.FlatAppearance.BorderSize = 0;
+            btnLang.Click += (s, e) => SwitchLanguage(Lang.IsEnglish ? "nl" : "en");
+            _tips.SetToolTip(btnLang, Lang.IsEnglish ? "Overschakelen naar Nederlands" : "Switch to English");
+            powerRow.Controls.Add(btnLang);
             powerRow.Controls.Add(btnHelp);
             top.Controls.Add(powerRow);
 
@@ -3591,18 +3688,18 @@ namespace SdrTwente
 
             // analoge S-meter
             _smeter = new SMeter { Width = 290, Height = 96, Margin = new Padding(0, 0, 0, 6) };
-            _tips.SetToolTip(_smeter, "S-meter: signaalsterkte van de WebSDR (S9 = -73 dBm, 6 dB per S-punt).");
+            _tips.SetToolTip(_smeter, Lang.T("S-meter: signaalsterkte van de WebSDR (S9 = -73 dBm, 6 dB per S-punt).", "S-meter: signal strength of the WebSDR (S9 = -73 dBm, 6 dB per S-unit)."));
             top.Controls.Add(_smeter);
 
             // draaiknop + stapgrootte
             var knobRow = new FlowLayoutPanel { Width = 290, Height = 154, Margin = Padding.Empty };
             _knob = new TuningKnob { Margin = new Padding(0, 0, 8, 0), BackColor = BgDark };
             _knob.Stepped += (s, n) => StepFrequency(n);
-            _tips.SetToolTip(_knob, "Draai met de muis (slepen), het scrollwiel of de pijltjestoetsen.");
+            _tips.SetToolTip(_knob, Lang.T("Draai met de muis (slepen), het scrollwiel of de pijltjestoetsen.", "Turn with the mouse (drag), the scroll wheel or the arrow keys."));
             knobRow.Controls.Add(_knob);
 
             var knobSide = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, Width = 128, Height = 150, Margin = Padding.Empty };
-            knobSide.Controls.Add(new Label { Text = "Stapgrootte", Width = 124, Height = 20, ForeColor = Color.FromArgb(150, 190, 255), Margin = new Padding(0, 14, 0, 0) });
+            knobSide.Controls.Add(new Label { Text = Lang.T("Stapgrootte", "Step size"), Width = 124, Height = 20, ForeColor = Color.FromArgb(150, 190, 255), Margin = new Padding(0, 14, 0, 0) });
             _cmbStep = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 124 };
             _cmbStep.Items.AddRange(StepNames);
             _cmbStep.SelectedIndex = 3;
@@ -3614,7 +3711,7 @@ namespace SdrTwente
             bUp.Click += (s, e) => StepFrequency(1);
             fine.Controls.Add(bDown); fine.Controls.Add(bUp);
             knobSide.Controls.Add(fine);
-            knobSide.Controls.Add(new Label { Text = "Draai, scroll of\ngebruik pijltjes", Width = 124, Height = 36, ForeColor = Color.Gray, Font = new Font("Segoe UI", 8f) });
+            knobSide.Controls.Add(new Label { Text = Lang.T("Draai, scroll of\ngebruik pijltjes", "Turn, scroll or\nuse arrow keys"), Width = 124, Height = 36, ForeColor = Color.Gray, Font = new Font("Segoe UI", 8f) });
             knobRow.Controls.Add(knobSide);
             top.Controls.Add(knobRow);
 
@@ -3655,7 +3752,7 @@ namespace SdrTwente
             var logRow = new FlowLayoutPanel { Width = 290, Height = 38, Margin = new Padding(0, 0, 0, 2) };
             var btnLog = new Button
             {
-                Text = "Station loggen (F2)",
+                Text = Lang.T("Station loggen (F2)", "Log station (F2)"),
                 Width = 176, Height = 34,
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Orange,
@@ -3665,8 +3762,8 @@ namespace SdrTwente
             };
             btnLog.FlatAppearance.BorderSize = 0;
             btnLog.Click += (s, e) => LogCurrentStation(this);
-            _tips.SetToolTip(btnLog, "Slaat frequentie, mode en tijd (UTC) automatisch op; jij vult station en opmerkingen in.");
-            var btnBook = MakeButton("Logboek (F3)", 108);
+            _tips.SetToolTip(btnLog, Lang.T("Slaat frequentie, mode en tijd (UTC) automatisch op; jij vult station en opmerkingen in.", "Stores frequency, mode and time (UTC) automatically; you fill in station and remarks."));
+            var btnBook = MakeButton(Lang.T("Logboek (F3)", "Logbook (F3)"), 108);
             btnBook.Height = 34;
             btnBook.Margin = Padding.Empty;
             btnBook.Click += (s, e) => OpenLogbook();
@@ -3706,8 +3803,8 @@ namespace SdrTwente
                 if (_sqLoading) return;
                 sqDelay.Stop(); sqDelay.Start();
             };
-            string sqTip = "Squelch: het geluid gaat pas open als het signaal op de S-meter boven deze stand komt.\n" +
-                           "Helemaal links = uit. Groen = geluid open, grijs = dicht (alleen ruis).";
+            string sqTip = Lang.T("Squelch: het geluid gaat pas open als het signaal op de S-meter boven deze stand komt.\n", "Squelch: the sound only opens when the signal on the S-meter rises above this level.\n") +
+                           Lang.T("Helemaal links = uit. Groen = geluid open, grijs = dicht (alleen ruis).", "Far left = off. Green = sound open, grey = closed (noise only).");
             _tips.SetToolTip(_trkSquelch, sqTip);
             _tips.SetToolTip(_lblSquelch, sqTip);
             sqRow.Controls.Add(_trkSquelch);
@@ -3724,21 +3821,21 @@ namespace SdrTwente
             };
             _btnRec.FlatAppearance.BorderSize = 0;
             _btnRec.Click += async (s, e) => await ToggleRecordAsync();
-            _tips.SetToolTip(_btnRec, "Neemt het geluid van de ontvanger op als MP3-bestand.");
+            _tips.SetToolTip(_btnRec, Lang.T("Neemt het geluid van de ontvanger op als MP3-bestand.", "Records the sound of the receiver as an MP3 file."));
             audioRow.Controls.Add(_btnRec);
             top.Controls.Add(audioRow);
 
             var digiRow = new FlowLayoutPanel { Width = 290, Height = 34, Margin = new Padding(0, 0, 0, 2) };
             var btnSstv = new Button
             {
-                Text = "SSTV-plaatjes (F4)", Width = 143, Height = 30,
+                Text = Lang.T("SSTV-plaatjes (F4)", "SSTV pictures (F4)"), Width = 143, Height = 30,
                 Font = new Font("Segoe UI", 9f, FontStyle.Bold),
                 BackColor = Color.FromArgb(90, 60, 130), ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 0, 4, 0),
             };
             btnSstv.FlatAppearance.BorderSize = 0;
             btnSstv.Click += async (s, e) => await OpenSstvAsync();
-            _tips.SetToolTip(btnSstv, "SSTV-ontvangst: plaatjes ontvangen en opslaan");
+            _tips.SetToolTip(btnSstv, Lang.T("SSTV-ontvangst: plaatjes ontvangen en opslaan", "SSTV reception: receive and save pictures"));
             var btnFt8 = new Button
             {
                 Text = "FT8 / FT4 (F5)", Width = 143, Height = 30,
@@ -3748,7 +3845,7 @@ namespace SdrTwente
             };
             btnFt8.FlatAppearance.BorderSize = 0;
             btnFt8.Click += async (s, e) => await OpenFt8Async();
-            _tips.SetToolTip(btnFt8, "FT8- en FT4-berichten decoderen");
+            _tips.SetToolTip(btnFt8, Lang.T("FT8- en FT4-berichten decoderen", "Decode FT8 and FT4 messages"));
             digiRow.Controls.Add(btnSstv);
             digiRow.Controls.Add(btnFt8);
             top.Controls.Add(digiRow);
@@ -3756,24 +3853,24 @@ namespace SdrTwente
             var digiRow2 = new FlowLayoutPanel { Width = 290, Height = 34, Margin = new Padding(0, 0, 0, 2) };
             var btnCw = new Button
             {
-                Text = "CW-decoder (F6)", Width = 143, Height = 30,
+                Text = Lang.T("CW-decoder (F6)", "CW decoder (F6)"), Width = 143, Height = 30,
                 Font = new Font("Segoe UI", 9f, FontStyle.Bold),
                 BackColor = Color.FromArgb(120, 95, 40), ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 0, 4, 0),
             };
             btnCw.FlatAppearance.BorderSize = 0;
             btnCw.Click += async (s, e) => await OpenCwAsync();
-            _tips.SetToolTip(btnCw, "Morse (CW) omzetten naar tekst");
+            _tips.SetToolTip(btnCw, Lang.T("Morse (CW) omzetten naar tekst", "Convert Morse code (CW) to text"));
             var btnFax = new Button
             {
-                Text = "Weerfax (F7)", Width = 143, Height = 30,
+                Text = Lang.T("Weerfax (F7)", "Weather fax (F7)"), Width = 143, Height = 30,
                 Font = new Font("Segoe UI", 9f, FontStyle.Bold),
                 BackColor = Color.FromArgb(50, 90, 140), ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat, Margin = Padding.Empty,
             };
             btnFax.FlatAppearance.BorderSize = 0;
             btnFax.Click += async (s, e) => await OpenFaxAsync();
-            _tips.SetToolTip(btnFax, "Weerkaarten (HF-FAX) ontvangen en opslaan");
+            _tips.SetToolTip(btnFax, Lang.T("Weerkaarten (HF-FAX) ontvangen en opslaan", "Receive and save weather charts (HF-FAX)"));
             digiRow2.Controls.Add(btnCw);
             digiRow2.Controls.Add(btnFax);
             top.Controls.Add(digiRow2);
@@ -3781,14 +3878,14 @@ namespace SdrTwente
             var digiRow3 = new FlowLayoutPanel { Width = 290, Height = 34, Margin = new Padding(0, 0, 0, 2) };
             var btnRtty = new Button
             {
-                Text = "RTTY-decoder (F8)", Width = 290, Height = 30,
+                Text = Lang.T("RTTY-decoder (F8)", "RTTY decoder (F8)"), Width = 290, Height = 30,
                 Font = new Font("Segoe UI", 9f, FontStyle.Bold),
                 BackColor = Color.FromArgb(130, 60, 70), ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat, Margin = Padding.Empty,
             };
             btnRtty.FlatAppearance.BorderSize = 0;
             btnRtty.Click += async (s, e) => await OpenRttyAsync();
-            _tips.SetToolTip(btnRtty, "Radioteletype (RTTY) omzetten naar tekst: amateurs en weerberichten van DWD");
+            _tips.SetToolTip(btnRtty, Lang.T("Radioteletype (RTTY) omzetten naar tekst: amateurs en weerberichten van DWD", "Convert radioteletype (RTTY) to text: amateurs and DWD weather reports"));
             digiRow3.Controls.Add(btnRtty);
             top.Controls.Add(digiRow3);
             UpdateSquelchLabel();
@@ -3798,13 +3895,13 @@ namespace SdrTwente
             // de geheugentoetsen staan nu rechts, boven het DX-cluster (BuildMemoryStrip)
             var memPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(6), AutoScroll = true };
             _hf = new HfConditionsView { BackColor = BgDark, Margin = new Padding(0, 6, 0, 0) };
-            _tips.SetToolTip(_hf, "HF-condities van HamQSL.com. Rechtsklik: vernieuwen of website openen.");
+            _tips.SetToolTip(_hf, Lang.T("HF-condities van HamQSL.com. Rechtsklik: vernieuwen of website openen.", "HF conditions from HamQSL.com. Right-click: refresh or open website."));
             memPanel.Controls.Add(_hf);
             tabMem.Controls.Add(memPanel);
 
             // -- tabblad Frequentie ---------------------------------------
             var fPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(6), AutoScroll = true };
-            fPanel.Controls.Add(MakeHeader("Frequentie invoeren (kHz)"));
+            fPanel.Controls.Add(MakeHeader(Lang.T("Frequentie invoeren (kHz)", "Enter frequency (kHz)")));
             var freqRow = new FlowLayoutPanel { Width = 290, Height = 36, Margin = Padding.Empty };
             _numFreq = new NumericUpDown
             {
@@ -3815,19 +3912,19 @@ namespace SdrTwente
             {
                 if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; _lastUserChange = DateTime.Now; await TuneAsync(); }
             };
-            var btnTune = MakeButton("Afstemmen", 110);
+            var btnTune = MakeButton(Lang.T("Afstemmen", "Tune"), 110);
             btnTune.Click += async (s, e) => { _lastUserChange = DateTime.Now; await TuneAsync(); };
             freqRow.Controls.Add(_numFreq);
             freqRow.Controls.Add(btnTune);
             fPanel.Controls.Add(freqRow);
 
-            fPanel.Controls.Add(MakeHeader("Snelle stappen"));
+            fPanel.Controls.Add(MakeHeader(Lang.T("Snelle stappen", "Quick steps")));
             var stepRow = new FlowLayoutPanel { Width = 290, Height = 34, Margin = new Padding(0, 0, 0, 8) };
             foreach (var st in new[] { -10m, -1m, -0.1m, 0.1m, 1m, 10m })
                 stepRow.Controls.Add(MakeStepButton(st));
             fPanel.Controls.Add(stepRow);
 
-            fPanel.Controls.Add(MakeHeader("Voorkeuze / banden"));
+            fPanel.Controls.Add(MakeHeader(Lang.T("Voorkeuze / banden", "Presets / bands")));
             _cmbPreset = new ComboBox { Width = 284, DropDownStyle = ComboBoxStyle.DropDownList };
             foreach (var p in Presets) _cmbPreset.Items.Add(p.Naam);
             _cmbPreset.SelectedIndexChanged += (s, e) =>
@@ -3841,15 +3938,30 @@ namespace SdrTwente
 
             // -- tabblad Opties -------------------------------------------
             var oPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(6), AutoScroll = true };
-            oPanel.Controls.Add(MakeHeader("Bron van de ontvangst"));
-            _rbSrcWeb = new RadioButton { Text = "WebSDR (adres hieronder)", Width = 284, Height = 22, ForeColor = Color.Gainsboro, Checked = true };
-            _rbSrcUsb = new RadioButton { Text = "USB-dongel (RTL-SDR Blog V3 / V4)", Width = 284, Height = 22, ForeColor = Color.Gainsboro };
+            oPanel.Controls.Add(MakeHeader("Taal / Language"));
+            var cmbLang = new ComboBox { Width = 284, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 8) };
+            cmbLang.Items.Add("Nederlands");
+            cmbLang.Items.Add("English");
+            cmbLang.SelectedIndex = Lang.IsEnglish ? 1 : 0;
+            cmbLang.SelectionChangeCommitted += (s, e) =>
+            {
+                string code = cmbLang.SelectedIndex == 1 ? "en" : "nl";
+                if (code == Lang.Code) return;
+                BeginInvoke(new Action(() =>
+                {
+                    if (!SwitchLanguage(code)) cmbLang.SelectedIndex = Lang.IsEnglish ? 1 : 0;
+                }));
+            };
+            oPanel.Controls.Add(cmbLang);
+            oPanel.Controls.Add(MakeHeader(Lang.T("Bron van de ontvangst", "Reception source")));
+            _rbSrcWeb = new RadioButton { Text = Lang.T("WebSDR (adres hieronder)", "WebSDR (address below)"), Width = 284, Height = 22, ForeColor = Color.Gainsboro, Checked = true };
+            _rbSrcUsb = new RadioButton { Text = Lang.T("USB-dongel (RTL-SDR Blog V3 / V4)", "USB dongle (RTL-SDR Blog V3 / V4)"), Width = 284, Height = 22, ForeColor = Color.Gainsboro };
             _rbSrcUsb.CheckedChanged += (s, e) => { if (!_usbLoading) SetSource(_rbSrcUsb.Checked); };
-            _tips.SetToolTip(_rbSrcWeb, "Luisteren via een WebSDR op internet (standaard WebSDR Twente).");
-            _tips.SetToolTip(_rbSrcUsb, "Luisteren met een eigen RTL-SDR-dongel in een USB-poort van deze computer.");
+            _tips.SetToolTip(_rbSrcWeb, Lang.T("Luisteren via een WebSDR op internet (standaard WebSDR Twente).", "Listen via a WebSDR on the internet (WebSDR Twente by default)."));
+            _tips.SetToolTip(_rbSrcUsb, Lang.T("Luisteren met een eigen RTL-SDR-dongel in een USB-poort van deze computer.", "Listen with your own RTL-SDR dongle in a USB port of this computer."));
             oPanel.Controls.Add(_rbSrcWeb);
             oPanel.Controls.Add(_rbSrcUsb);
-            oPanel.Controls.Add(new Label { Text = "Adres van de SDR-ontvanger:", AutoSize = true, ForeColor = Color.Gainsboro, Margin = new Padding(3, 6, 0, 2) });
+            oPanel.Controls.Add(new Label { Text = Lang.T("Adres van de SDR-ontvanger:", "Address of the SDR receiver:"), AutoSize = true, ForeColor = Color.Gainsboro, Margin = new Padding(3, 6, 0, 2) });
             var urlBox = new FlowLayoutPanel { Width = 284, Height = 26, Margin = new Padding(0), WrapContents = false };
             _tbSdrUrl = new ComboBox { DropDownStyle = ComboBoxStyle.DropDown, Width = 252, Margin = new Padding(0, 1, 4, 0), MaxDropDownItems = 15 };
             FillSdrUrlList(true);
@@ -3859,30 +3971,30 @@ namespace SdrTwente
                 var item = _tbSdrUrl.SelectedItem as string;
                 if (item != null) BeginInvoke(new Action(() => ApplySdrUrl(item)));
             };
-            _tips.SetToolTip(_tbSdrUrl, "Standaard: " + DefaultUrl + " (WebSDR Twente).\nJe kunt ook een andere WebSDR invullen, bijvoorbeeld van websdr.org.\nDruk op Enter of Toepassen. Eerder gebruikte adressen kies je met het pijltje.");
+            _tips.SetToolTip(_tbSdrUrl, Lang.T("Standaard: ", "Default: ") + DefaultUrl + Lang.T(" (WebSDR Twente).\nJe kunt ook een andere WebSDR invullen, bijvoorbeeld van websdr.org.\nDruk op Enter of Toepassen. Eerder gebruikte adressen kies je met het pijltje.", " (WebSDR Twente).\nYou can also enter another WebSDR, for example from websdr.org.\nPress Enter or Apply. Use the arrow to choose previously used addresses."));
             urlBox.Controls.Add(_tbSdrUrl);
             var btnUrlDel = MakeButton("X", 28);
             btnUrlDel.Margin = new Padding(0);
             btnUrlDel.Height = 23;
             btnUrlDel.Click += (s, e) => RemoveSdrUrl(_tbSdrUrl.Text);
-            _tips.SetToolTip(btnUrlDel, "Haal dit adres uit de lijst. WebSDR Twente blijft altijd in de lijst staan.");
+            _tips.SetToolTip(btnUrlDel, Lang.T("Haal dit adres uit de lijst. WebSDR Twente blijft altijd in de lijst staan.", "Remove this address from the list. WebSDR Twente always stays in the list."));
             urlBox.Controls.Add(btnUrlDel);
             oPanel.Controls.Add(urlBox);
             var urlRow = new FlowLayoutPanel { Width = 284, Height = 32, Margin = new Padding(0, 2, 0, 8) };
-            var btnUrlApply = MakeButton("Toepassen", 139);
+            var btnUrlApply = MakeButton(Lang.T("Toepassen", "Apply"), 139);
             btnUrlApply.Margin = new Padding(0, 0, 6, 0);
             btnUrlApply.Click += (s, e) => ApplySdrUrl(_tbSdrUrl.Text);
             urlRow.Controls.Add(btnUrlApply);
-            var btnUrlDefault = MakeButton("Standaard (Twente)", 139);
+            var btnUrlDefault = MakeButton(Lang.T("Standaard (Twente)", "Default (Twente)"), 139);
             btnUrlDefault.Margin = new Padding(0);
             btnUrlDefault.Click += (s, e) => ApplySdrUrl(DefaultUrl);
             urlRow.Controls.Add(btnUrlDefault);
             oPanel.Controls.Add(urlRow);
             BuildUsbOptions(oPanel);
-            _chkMute = new CheckBox { Text = "Geluid dempen (mute)", Width = 284, ForeColor = Color.Gainsboro };
+            _chkMute = new CheckBox { Text = Lang.T("Geluid dempen (mute)", "Mute sound"), Width = 284, ForeColor = Color.Gainsboro };
             _chkMute.CheckedChanged += (s, e) => { if (_webReady) _web.CoreWebView2.IsMuted = _chkMute.Checked; };
             oPanel.Controls.Add(_chkMute);
-            _chkShowSite = new CheckBox { Text = "Toon rechterdeel (SDR, propagatie, DX)", Width = 284, Checked = true, ForeColor = Color.Gainsboro };
+            _chkShowSite = new CheckBox { Text = Lang.T("Toon rechterdeel (SDR, propagatie, DX)", "Show right-hand side (SDR, DX)"), Width = 284, Checked = true, ForeColor = Color.Gainsboro };
             _chkShowSite.CheckedChanged += (s, e) =>
             {
                 _split.Panel2Collapsed = !_chkShowSite.Checked;
@@ -3890,52 +4002,52 @@ namespace SdrTwente
                 else if (Width < 1000) Width = 1440;
             };
             oPanel.Controls.Add(_chkShowSite);
-            _chkCrop = new CheckBox { Text = "Alleen waterval + afstemmarkering tonen", Width = 284, Checked = true, ForeColor = Color.Gainsboro };
+            _chkCrop = new CheckBox { Text = Lang.T("Alleen waterval + afstemmarkering tonen", "Show only waterfall + marker"), Width = 284, Checked = true, ForeColor = Color.Gainsboro };
             _chkCrop.CheckedChanged += async (s, e) => await ApplyCropAsync();
-            _tips.SetToolTip(_chkCrop, "Toont van de WebSDR-pagina alleen de waterval met de frequentieschaal en de gele afstemmarkering.\nZet uit om de volledige pagina te zien.");
+            _tips.SetToolTip(_chkCrop, Lang.T("Toont van de WebSDR-pagina alleen de waterval met de frequentieschaal en de gele afstemmarkering.\nZet uit om de volledige pagina te zien.", "Shows only the waterfall of the WebSDR page, with the frequency scale and the yellow tuning marker.\nSwitch off to see the complete page."));
             oPanel.Controls.Add(_chkCrop);
             var cropRow = new FlowLayoutPanel { Width = 284, Height = 30, Margin = new Padding(0, 2, 0, 0) };
-            cropRow.Controls.Add(new Label { Text = "Rand boven", AutoSize = true, ForeColor = Color.Gainsboro, Margin = new Padding(0, 6, 2, 0) });
+            cropRow.Controls.Add(new Label { Text = Lang.T("Rand boven", "Margin top"), AutoSize = true, ForeColor = Color.Gainsboro, Margin = new Padding(0, 6, 2, 0) });
             _numCropTop = new NumericUpDown { Minimum = -100, Maximum = 300, Value = 0, Width = 52 };
             cropRow.Controls.Add(_numCropTop);
-            cropRow.Controls.Add(new Label { Text = "onder", AutoSize = true, ForeColor = Color.Gainsboro, Margin = new Padding(8, 6, 2, 0) });
+            cropRow.Controls.Add(new Label { Text = Lang.T("onder", "bottom"), AutoSize = true, ForeColor = Color.Gainsboro, Margin = new Padding(8, 6, 2, 0) });
             _numCropBottom = new NumericUpDown { Minimum = -100, Maximum = 300, Value = 0, Width = 52 };
             cropRow.Controls.Add(_numCropBottom);
             cropRow.Controls.Add(new Label { Text = "px", AutoSize = true, ForeColor = Color.Gray, Margin = new Padding(2, 6, 0, 0) });
             EventHandler cropChanged = (s, e) => { if (_cropTimer != null) { _cropTimer.Stop(); _cropTimer.Start(); } };
             _numCropTop.ValueChanged += cropChanged;
             _numCropBottom.ValueChanged += cropChanged;
-            _tips.SetToolTip(_numCropTop, "Meer (of minder) van de pagina boven de waterval tonen.");
-            _tips.SetToolTip(_numCropBottom, "Meer (of minder) van de pagina onder de frequentieschaal tonen.");
+            _tips.SetToolTip(_numCropTop, Lang.T("Meer (of minder) van de pagina boven de waterval tonen.", "Show more (or less) of the page above the waterfall."));
+            _tips.SetToolTip(_numCropBottom, Lang.T("Meer (of minder) van de pagina onder de frequentieschaal tonen.", "Show more (or less) of the page below the frequency scale."));
             oPanel.Controls.Add(cropRow);
-            var btnInfo = MakeButton("Pagina-info kopi\u00EBren (bij problemen)", 284);
+            var btnInfo = MakeButton(Lang.T("Pagina-info kopi\u00EBren (bij problemen)", "Copy page info (for problems)"), 284);
             btnInfo.Margin = new Padding(0, 4, 0, 0);
             btnInfo.Click += async (s, e) => await CopyPageInfoAsync();
             oPanel.Controls.Add(btnInfo);
-            var btnReload = MakeButton("Pagina herladen", 284);
+            var btnReload = MakeButton(Lang.T("Pagina herladen", "Reload page"), 284);
             btnReload.Margin = new Padding(0, 8, 0, 8);
             btnReload.Click += (s, e) => { if (_receiverOn) NavigateTuned(); };
             oPanel.Controls.Add(btnReload);
-            var btnUpd = MakeButton("Controleren op updates", 284);
+            var btnUpd = MakeButton(Lang.T("Controleren op updates", "Check for updates"), 284);
             btnUpd.Margin = new Padding(0, 0, 0, 2);
             btnUpd.Click += async (s, e) =>
             {
                 btnUpd.Enabled = false;
-                btnUpd.Text = "Bezig met controleren...";
+                btnUpd.Text = Lang.T("Bezig met controleren...", "Checking...");
                 await Updater.CheckAsync(this, false);
-                btnUpd.Text = "Controleren op updates";
+                btnUpd.Text = Lang.T("Controleren op updates", "Check for updates");
                 btnUpd.Enabled = true;
             };
-            _tips.SetToolTip(btnUpd, "Kijkt op GitHub (" + Updater.Repo + ") of er een nieuwere versie is.");
+            _tips.SetToolTip(btnUpd, Lang.T("Kijkt op GitHub (", "Checks on GitHub (") + Updater.Repo + Lang.T(") of er een nieuwere versie is.", ") whether there is a newer version."));
             oPanel.Controls.Add(btnUpd);
-            var chkUpd = new CheckBox { Text = "Automatisch controleren op updates", Width = 284, ForeColor = Color.Gainsboro, Checked = Updater.AutoCheck };
+            var chkUpd = new CheckBox { Text = Lang.T("Automatisch controleren op updates", "Check for updates automatically"), Width = 284, ForeColor = Color.Gainsboro, Checked = Updater.AutoCheck };
             chkUpd.CheckedChanged += (s, e) => Updater.AutoCheck = chkUpd.Checked;
-            _tips.SetToolTip(chkUpd, "Controleert bij elke start of er een nieuwe versie is en meldt het alleen als dat zo is.");
+            _tips.SetToolTip(chkUpd, Lang.T("Controleert bij elke start of er een nieuwe versie is en meldt het alleen als dat zo is.", "Checks at every start whether there is a new version and only tells you if there is."));
             oPanel.Controls.Add(chkUpd);
-            var lnkRel = new LinkLabel { Text = "Alle versies op GitHub", AutoSize = true, LinkColor = Color.FromArgb(120, 180, 255), Margin = new Padding(3, 2, 0, 8) };
+            var lnkRel = new LinkLabel { Text = Lang.T("Alle versies op GitHub", "All versions on GitHub"), AutoSize = true, LinkColor = Color.FromArgb(120, 180, 255), Margin = new Padding(3, 2, 0, 8) };
             lnkRel.LinkClicked += (s, e) => Updater.OpenReleasesPage();
             oPanel.Controls.Add(lnkRel);
-            var btnFolder = MakeButton("Map met logboek openen", 284);
+            var btnFolder = MakeButton(Lang.T("Map met logboek openen", "Open logbook folder"), 284);
             btnFolder.Click += (s, e) =>
             {
                 try { Directory.CreateDirectory(Util.DataDir); System.Diagnostics.Process.Start("explorer.exe", "\"" + Util.DataDir + "\""); }
@@ -3944,10 +4056,10 @@ namespace SdrTwente
             oPanel.Controls.Add(btnFolder);
             oPanel.Controls.Add(new Label
             {
-                Text = "Sneltoetsen:\nF1  help\nF2  station loggen\nF3  logboek openen\nF4  SSTV-venster\nF5  FT8/FT4-venster\nF6  CW-decoder\nF7  Weerfax\nF8  RTTY-decoder\nCtrl+S  opslaan in geheugen\nEsc  opslaan annuleren",
-                Width = 284, Height = 194, ForeColor = Color.Gray, Margin = new Padding(0, 10, 0, 0),
+                Text = Lang.T("Sneltoetsen:\nF1  help\nF2  station loggen\nF3  logboek openen\nF4  SSTV-venster\nF5  FT8/FT4-venster\nF6  CW-decoder\nF7  Weerfax\nF8  RTTY-decoder\nCtrl+S  opslaan in geheugen\nEsc  opslaan annuleren", "Keyboard shortcuts:\nF1  help\nF2  log station\nF3  open logbook\nF4  SSTV window\nF5  FT8/FT4 window\nF6  CW decoder\nF7  weather fax\nF8  RTTY decoder\nCtrl+S  store in memory\nEsc  cancel storing"),
+                Width = 284, Height = 212, ForeColor = Color.Gray, Margin = new Padding(0, 10, 0, 0),
             });
-            var btnRecDir = MakeButton("Map met opnamen openen", 284);
+            var btnRecDir = MakeButton(Lang.T("Map met opnamen openen", "Open recordings folder"), 284);
             btnRecDir.Click += (s, e) =>
             {
                 try { Directory.CreateDirectory(RecDir); System.Diagnostics.Process.Start("explorer.exe", "\"" + RecDir + "\""); }
@@ -3956,7 +4068,7 @@ namespace SdrTwente
             oPanel.Controls.Add(btnRecDir);
             oPanel.Controls.Add(new Label
             {
-                Text = AppInfo.Name + "\nVersie " + AppInfo.Version,
+                Text = AppInfo.Name + Lang.T("\nVersie ", "\nVersion ") + AppInfo.Version,
                 Width = 284, Height = 40, ForeColor = Color.FromArgb(150, 190, 255), Margin = new Padding(0, 12, 0, 0),
             });
             tabOpt.Controls.Add(oPanel);
@@ -3966,7 +4078,7 @@ namespace SdrTwente
             _lblStatus = new Label
             {
                 Dock = DockStyle.Bottom, Height = 54,
-                Text = "Ontvanger staat uit.",
+                Text = Lang.T("Ontvanger staat uit.", "Receiver is off."),
                 ForeColor = Color.Silver,
                 BackColor = Color.FromArgb(24, 27, 33),
                 Padding = new Padding(8, 6, 8, 4),
@@ -4015,7 +4127,7 @@ namespace SdrTwente
             };
             _btnSave.FlatAppearance.BorderSize = 0;
             _btnSave.Click += (s, e) => SetStoreMode(!_storeMode);
-            _tips.SetToolTip(_btnSave, "Druk op SAVE en klik daarna op een geheugenplaats (sneltoets Ctrl+S).\nRechtsklik op een geheugenplaats: opslaan, naam wijzigen of wissen.");
+            _tips.SetToolTip(_btnSave, Lang.T("Druk op SAVE en klik daarna op een geheugenplaats (sneltoets Ctrl+S).\nRechtsklik op een geheugenplaats: opslaan, naam wijzigen of wissen.", "Press SAVE and then click a memory slot (shortcut Ctrl+S).\nRight-click a memory slot: store, rename or clear."));
             _memStrip.Controls.Add(_btnSave);
 
             _memButtons = new Button[MemoryCount];
@@ -4033,9 +4145,9 @@ namespace SdrTwente
                 b.FlatAppearance.BorderColor = Color.FromArgb(80, 86, 100);
                 b.Click += (s, e) => OnMemoryClick(idx);
                 var menu = new ContextMenuStrip();
-                menu.Items.Add("Huidige frequentie hier opslaan", null, (s, e) => StoreMemory(idx));
-                menu.Items.Add("Naam wijzigen...", null, (s, e) => RenameMemory(idx));
-                menu.Items.Add("Wissen", null, (s, e) => ClearMemory(idx));
+                menu.Items.Add(Lang.T("Huidige frequentie hier opslaan", "Store current frequency here"), null, (s, e) => StoreMemory(idx));
+                menu.Items.Add(Lang.T("Naam wijzigen...", "Rename..."), null, (s, e) => RenameMemory(idx));
+                menu.Items.Add(Lang.T("Wissen", "Clear"), null, (s, e) => ClearMemory(idx));
                 b.ContextMenuStrip = menu;
                 _memButtons[i] = b;
                 _memStrip.Controls.Add(b);
@@ -4163,10 +4275,10 @@ namespace SdrTwente
         {
             _storeMode = on;
             _btnSave.BackColor = on ? Orange : Accent;
-            _btnSave.Text = on ? "Kies een\nplaats...\n(Esc)" : "SAVE\n(Ctrl+S)";
+            _btnSave.Text = on ? Lang.T("Kies een\nplaats...\n(Esc)", "Choose\na slot...\n(Esc)") : "SAVE\n(Ctrl+S)";
             foreach (var b in _memButtons)
                 b.FlatAppearance.BorderColor = on ? Orange : Color.FromArgb(80, 86, 100);
-            if (on) SetStatus("Klik op een geheugenplaats om " + Util.Khz(_numFreq.Value) + " kHz " + Util.ModeLabel(_currentMode) + " op te slaan.");
+            if (on) SetStatus(Lang.T("Klik op een geheugenplaats om ", "Click a memory slot to store ") + Util.Khz(_numFreq.Value) + " kHz " + Util.ModeLabel(_currentMode) + Lang.T(" op te slaan.", "."));
         }
 
         private void OnMemoryClick(int idx)
@@ -4179,11 +4291,11 @@ namespace SdrTwente
             var m = _memories[idx];
             if (!m.Used)
             {
-                SetStatus("M" + (idx + 1) + " is leeg. Druk eerst op SAVE en klik dan op deze plaats.");
+                SetStatus("M" + (idx + 1) + Lang.T(" is leeg. Druk eerst op SAVE en klik dan op deze plaats.", " is empty. Press SAVE first and then click this slot."));
                 return;
             }
             TuneTo(m.Khz, m.Mode);
-            SetStatus("M" + (idx + 1) + " opgeroepen: " + Util.Khz(m.Khz) + " kHz " + Util.ModeLabel(m.Mode) +
+            SetStatus("M" + (idx + 1) + Lang.T(" opgeroepen: ", " recalled: ") + Util.Khz(m.Khz) + " kHz " + Util.ModeLabel(m.Mode) +
                       (m.Name.Length > 0 ? " (" + m.Name + ")" : "") + ".");
         }
 
@@ -4191,24 +4303,24 @@ namespace SdrTwente
         {
             SetStoreMode(false);
             var m = _memories[idx];
-            string name = Util.AskText(this, "Geheugenplaats M" + (idx + 1),
-                "Naam voor " + Util.Khz(_numFreq.Value) + " kHz " + Util.ModeLabel(_currentMode) + " (mag leeg blijven):",
+            string name = Util.AskText(this, Lang.T("Geheugenplaats M", "Memory M") + (idx + 1),
+                Lang.T("Naam voor ", "Name for ") + Util.Khz(_numFreq.Value) + " kHz " + Util.ModeLabel(_currentMode) + Lang.T(" (mag leeg blijven):", " (may be left empty):"),
                 m.Used ? m.Name : "");
-            if (name == null) { SetStatus("Opslaan geannuleerd."); return; }
+            if (name == null) { SetStatus(Lang.T("Opslaan geannuleerd.", "Storing cancelled.")); return; }
             m.Used = true;
             m.Khz = _numFreq.Value;
             m.Mode = _currentMode;
             m.Name = name.Replace(";", ",");
             RefreshMemoryButtons();
             SaveMemories();
-            SetStatus("Opgeslagen in M" + (idx + 1) + ": " + Util.Khz(m.Khz) + " kHz " + Util.ModeLabel(m.Mode) + ".");
+            SetStatus(Lang.T("Opgeslagen in M", "Stored in M") + (idx + 1) + ": " + Util.Khz(m.Khz) + " kHz " + Util.ModeLabel(m.Mode) + ".");
         }
 
         private void RenameMemory(int idx)
         {
             var m = _memories[idx];
             if (!m.Used) return;
-            string name = Util.AskText(this, "Geheugenplaats M" + (idx + 1), "Nieuwe naam:", m.Name);
+            string name = Util.AskText(this, Lang.T("Geheugenplaats M", "Memory M") + (idx + 1), Lang.T("Nieuwe naam:", "New name:"), m.Name);
             if (name == null) return;
             m.Name = name.Replace(";", ",");
             RefreshMemoryButtons();
@@ -4220,7 +4332,7 @@ namespace SdrTwente
             _memories[idx] = new MemorySlot();
             RefreshMemoryButtons();
             SaveMemories();
-            SetStatus("M" + (idx + 1) + " gewist.");
+            SetStatus("M" + (idx + 1) + Lang.T(" gewist.", " cleared."));
         }
 
         private void RefreshMemoryButtons()
@@ -4240,9 +4352,9 @@ namespace SdrTwente
                 }
                 else
                 {
-                    b.Text = "M" + (i + 1) + "\n(leeg)";
+                    b.Text = "M" + (i + 1) + Lang.T("\n(leeg)", "\n(empty)");
                     b.BackColor = BtnDark;
-                    _tips.SetToolTip(b, "M" + (i + 1) + " is leeg");
+                    _tips.SetToolTip(b, "M" + (i + 1) + Lang.T(" is leeg", " is empty"));
                 }
             }
         }
@@ -4317,7 +4429,7 @@ namespace SdrTwente
                     if (_recording)
                     {
                         FinishRecording(false);
-                        SetStatus("Opname gestopt omdat de pagina opnieuw geladen werd. Opgeslagen: " + _recPath);
+                        SetStatus(Lang.T("Opname gestopt omdat de pagina opnieuw geladen werd. Opgeslagen: ", "Recording stopped because the page was reloaded. Saved: ") + _recPath);
                     }
                 };
                 _web.CoreWebView2.NavigationCompleted += async (s, e) =>
@@ -4325,8 +4437,8 @@ namespace SdrTwente
                     _pageLoaded = e.IsSuccess && _receiverOn;
                     if (_receiverOn)
                         SetStatus(e.IsSuccess
-                            ? "Verbonden met " + SdrName + "."
-                            : "Kon de WebSDR niet bereiken (" + e.WebErrorStatus + "). Controleer je internetverbinding.");
+                            ? Lang.T("Verbonden met ", "Connected to ") + SdrName + "."
+                            : Lang.T("Kon de WebSDR niet bereiken (", "Could not reach the WebSDR (") + e.WebErrorStatus + Lang.T("). Controleer je internetverbinding.", "). Check your internet connection."));
                     if (_pageLoaded)
                     {
                         // de waterval wordt pas na het laden opgebouwd: een paar keer bijsnijden
@@ -4346,15 +4458,15 @@ namespace SdrTwente
             catch (WebView2RuntimeNotFoundException)
             {
                 MessageBox.Show(this,
-                    "De Microsoft Edge WebView2 Runtime is niet gevonden.\n\n" +
-                    "Voer het installatiebestand opnieuw uit, of installeer hem via\n" +
+                    Lang.T("De Microsoft Edge WebView2 Runtime is niet gevonden.\n\n", "The Microsoft Edge WebView2 Runtime was not found.\n\n") +
+                    Lang.T("Voer het installatiebestand opnieuw uit, of installeer hem via\n", "Run the installation file again, or install it from\n") +
                     "https://go.microsoft.com/fwlink/p/?LinkId=2124703",
-                    "WebView2 ontbreekt", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    Lang.T("WebView2 ontbreekt", "WebView2 is missing"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "Fout bij starten van de browsercomponent:\n" + ex.Message,
-                    "Fout", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, Lang.T("Fout bij starten van de browsercomponent:\n", "Error starting the browser component:\n") + ex.Message,
+                    Lang.T("Fout", "Error"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
@@ -4362,7 +4474,7 @@ namespace SdrTwente
         {
             if (!_webReady)
             {
-                SetStatus("Browsercomponent is nog niet klaar, even geduld...");
+                SetStatus(Lang.T("Browsercomponent is nog niet klaar, even geduld...", "The browser component is not ready yet, please wait..."));
                 return;
             }
             _receiverOn = !_receiverOn;
@@ -4374,9 +4486,9 @@ namespace SdrTwente
                     _receiverOn = false;
                     return;
                 }
-                _btnPower.Text = "\u25A0  Ontvanger UIT";
+                _btnPower.Text = Lang.T("\u25A0  Ontvanger UIT", "\u25A0  Receiver OFF");
                 _btnPower.BackColor = Color.FromArgb(170, 50, 50);
-                SetStatus(_usbMode ? SdrName + " starten..." : "Verbinden met " + BaseUrl + " ...");
+                SetStatus(_usbMode ? SdrName + Lang.T(" starten...", ": starting...") : Lang.T("Verbinden met ", "Connecting to ") + BaseUrl + " ...");
                 NavigateTuned();
                 if (!_usbMode) _pollTimer.Start();
             }
@@ -4384,13 +4496,13 @@ namespace SdrTwente
             {
                 _pollTimer.Stop();
                 _pageLoaded = false;
-                _btnPower.Text = "\u25B6  Ontvanger AAN";
+                _btnPower.Text = Lang.T("\u25B6  Ontvanger AAN", "\u25B6  Receiver ON");
                 _btnPower.BackColor = Color.FromArgb(40, 140, 70);
                 if (_recording) FinishRecording(true);
                 StopUsb();
                 try { _web.ZoomFactor = 1.0; } catch (Exception) { }
                 _web.CoreWebView2.NavigateToString(IdleHtml(SdrName));
-                SetStatus("Ontvanger staat uit.");
+                SetStatus(Lang.T("Ontvanger staat uit.", "Receiver is off."));
             }
             UpdateDisplay();
         }
@@ -4406,15 +4518,15 @@ namespace SdrTwente
 
         private async Task CopyPageInfoAsync()
         {
-            if (!_webReady || !_pageLoaded) { SetStatus("Zet eerst de ontvanger aan."); return; }
+            if (!_webReady || !_pageLoaded) { SetStatus(Lang.T("Zet eerst de ontvanger aan.", "Switch the receiver on first.")); return; }
             string r = await RunJsAsync("window.__sdrInfo ? window.__sdrInfo() : 'hulpscript ontbreekt'");
             try
             {
-                Clipboard.SetText(AppInfo.Title + "\n" + (r ?? "(leeg)"));
-                MessageBox.Show(this, "De pagina-informatie staat op het klembord.\nPlak deze (Ctrl+V) in je bericht als de waterval niet goed wordt getoond.",
+                Clipboard.SetText(AppInfo.Title + "\n" + (r ?? Lang.T("(leeg)", "(empty)")));
+                MessageBox.Show(this, Lang.T("De pagina-informatie staat op het klembord.\nPlak deze (Ctrl+V) in je bericht als de waterval niet goed wordt getoond.", "The page information is on the clipboard.\nPaste it (Ctrl+V) in your message if the waterfall is not displayed correctly."),
                     AppInfo.Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
-            catch (Exception ex) { SetStatus("Kopieren mislukt: " + ex.Message); }
+            catch (Exception ex) { SetStatus(Lang.T("Kopieren mislukt: ", "Copying failed: ") + ex.Message); }
         }
 
         // ------------------------------------------------------------------
@@ -4428,20 +4540,20 @@ namespace SdrTwente
         private void BuildAudioTab(TabPage tab)
         {
             var p = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(6), AutoScroll = true };
-            p.Controls.Add(MakeHeader("Fluittonen wegfilteren"));
-            _chkAutoNotch = new CheckBox { Text = "Fluittonen automatisch wegfilteren", Width = 284, ForeColor = Color.Gainsboro };
+            p.Controls.Add(MakeHeader(Lang.T("Fluittonen wegfilteren", "Filter out whistles")));
+            _chkAutoNotch = new CheckBox { Text = Lang.T("Fluittonen automatisch wegfilteren", "Filter out whistles automatically"), Width = 284, ForeColor = Color.Gainsboro };
             _chkAutoNotch.CheckedChanged += async (s, e) =>
             {
                 UpdateAudioLabels();
                 if (!_audioLoading) await ApplyAudioAsync();
             };
-            _tips.SetToolTip(_chkAutoNotch, "Zoekt zelf een constante fluittoon (draaggolf) en filtert die weg. Verdwijnt de toon, dan gaat het filter na een paar seconden vanzelf uit.");
+            _tips.SetToolTip(_chkAutoNotch, Lang.T("Zoekt zelf een constante fluittoon (draaggolf) en filtert die weg. Verdwijnt de toon, dan gaat het filter na een paar seconden vanzelf uit.", "Looks for a constant whistle (carrier) by itself and filters it out. When the tone disappears, the filter switches itself off after a few seconds."));
             p.Controls.Add(_chkAutoNotch);
             _lblAuto = new Label { Width = 284, Height = 20, ForeColor = Color.FromArgb(80, 255, 120), Font = new Font("Segoe UI", 8.5f) };
             p.Controls.Add(_lblAuto);
             p.Controls.Add(new Label
             {
-                Text = "Het programma zoekt zelf een storende, constante fluittoon en filtert die weg. Is de toon verdwenen, dan gaat het filter na een paar seconden vanzelf uit.\n\nDe decoders (SSTV, FT8, CW, weerfax) krijgen altijd het onbewerkte geluid.",
+                Text = Lang.T("Het programma zoekt zelf een storende, constante fluittoon en filtert die weg. Is de toon verdwenen, dan gaat het filter na een paar seconden vanzelf uit.\n\nDe decoders (SSTV, FT8, CW, weerfax) krijgen altijd het onbewerkte geluid.", "The program looks for an annoying, constant whistle by itself and filters it out. When the tone is gone, the filter switches itself off after a few seconds.\n\nThe decoders (SSTV, FT8, CW, weather fax) always receive the unprocessed sound."),
                 Width = 284, Height = 110, ForeColor = Color.Gray, Font = new Font("Segoe UI", 8f), Margin = new Padding(0, 6, 0, 0),
             });
             tab.Controls.Add(p);
@@ -4452,14 +4564,14 @@ namespace SdrTwente
         {
             if (_lblAuto == null) return;
             if (!_chkAutoNotch.Checked) _lblAuto.Text = "";
-            else if (_lblAuto.Text.Length == 0) _lblAuto.Text = "Zoeken naar een fluittoon...";
+            else if (_lblAuto.Text.Length == 0) _lblAuto.Text = Lang.T("Zoeken naar een fluittoon...", "Looking for a whistle...");
         }
 
         // melding van de pagina: "notch:<Hz>" (0 = geen fluittoon gevonden)
         private void OnAutoNotch(string hz)
         {
             if (_lblAuto == null || !_chkAutoNotch.Checked) return;
-            _lblAuto.Text = hz == "0" ? "Zoeken naar een fluittoon..." : "Fluittoon weggefilterd op " + hz + " Hz";
+            _lblAuto.Text = hz == "0" ? Lang.T("Zoeken naar een fluittoon...", "Looking for a whistle...") : Lang.T("Fluittoon weggefilterd op ", "Whistle filtered out at ") + hz + " Hz";
         }
 
         private async Task ApplyAudioAsync()
@@ -4512,7 +4624,7 @@ namespace SdrTwente
             string r = await RunJsAsync(CropCall());
             if (r == "noscript")
             {
-                SetStatus("Hulpscript ontbreekt; voer de installatie opnieuw uit.");
+                SetStatus(Lang.T("Hulpscript ontbreekt; voer de installatie opnieuw uit.", "Helper script is missing; run the installation again."));
                 return;
             }
             if (r == null || r.IndexOf('|') < 0) return;   // waterval nog niet opgebouwd
@@ -4561,7 +4673,7 @@ namespace SdrTwente
         // stand van de schuif -> tekst ("Uit", "S5", "S9+20") en drempel in dBm (S9 = -73 dBm, 6 dB per S-punt)
         private static string SquelchText(int level)
         {
-            if (level <= 0) return "Uit";
+            if (level <= 0) return Lang.T("Uit", "Off");
             if (level <= 9) return "S" + level;
             return "S9+" + ((level - 9) * 10);
         }
@@ -4593,8 +4705,8 @@ namespace SdrTwente
                 _squelchOpen = true;
                 UpdateSquelchLabel();
                 SetStatus(_siteSquelch
-                    ? "Deze ontvanger heeft geen S-meter die het programma kan lezen. De squelch van de WebSDR zelf staat nu aan (alleen aan/uit)."
-                    : "Squelch werkt niet bij deze ontvanger: geen S-meter en geen squelch-schakelaar gevonden.");
+                    ? Lang.T("Deze ontvanger heeft geen S-meter die het programma kan lezen. De squelch van de WebSDR zelf staat nu aan (alleen aan/uit).", "This receiver has no S-meter that the program can read. The WebSDR's own squelch is now on (on/off only).")
+                    : Lang.T("Squelch werkt niet bij deze ontvanger: geen S-meter en geen squelch-schakelaar gevonden.", "Squelch does not work with this receiver: no S-meter and no squelch switch found."));
                 return;
             }
             _squelchOpen = v != "0";
@@ -4607,8 +4719,8 @@ namespace SdrTwente
             if (!_receiverOn || !_pageLoaded)
             {
                 if (!quiet) SetStatus(_squelchLevel > 0
-                    ? "Squelch op " + SquelchText(_squelchLevel) + "; wordt toegepast zodra de ontvanger aan staat."
-                    : "Squelch uit.");
+                    ? Lang.T("Squelch op ", "Squelch at ") + SquelchText(_squelchLevel) + Lang.T("; wordt toegepast zodra de ontvanger aan staat.", "; will be applied when the receiver is on.")
+                    : Lang.T("Squelch uit.", "Squelch off."));
                 return;
             }
             // eigen squelch op de S-meter; de aan/uit-squelch van de WebSDR zelf uit
@@ -4623,11 +4735,11 @@ namespace SdrTwente
             UpdateSquelchLabel();
             if (quiet) return;
             if (r == "noscript" || r == null)
-                SetStatus("Squelch kon niet worden ingesteld (hulpscript niet geladen).");
+                SetStatus(Lang.T("Squelch kon niet worden ingesteld (hulpscript niet geladen).", "Squelch could not be set (helper script not loaded)."));
             else
                 SetStatus(_squelchLevel > 0
-                    ? "Squelch op " + SquelchText(_squelchLevel) + " (" + SquelchDbm(_squelchLevel) + " dBm): zwakkere signalen en ruis worden stil."
-                    : "Squelch uit.");
+                    ? Lang.T("Squelch op ", "Squelch at ") + SquelchText(_squelchLevel) + " (" + SquelchDbm(_squelchLevel) + Lang.T(" dBm): zwakkere signalen en ruis worden stil.", " dBm): weaker signals and noise are muted.")
+                    : Lang.T("Squelch uit.", "Squelch off."));
         }
 
         // ------------------------------------------------------------------
@@ -4648,7 +4760,7 @@ namespace SdrTwente
             }
             else
             {
-                _btnRec.Text = "\u25CF Opnemen (MP3)";
+                _btnRec.Text = Lang.T("\u25CF Opnemen (MP3)", "\u25CF Record (MP3)");
                 _btnRec.BackColor = Color.FromArgb(120, 45, 45);
             }
         }
@@ -4660,29 +4772,29 @@ namespace SdrTwente
                 await RunJsAsync("window.__sdrRec ? window.__sdrRec.stop() : 'noscript'");
                 _recEndTimer.Stop();
                 _recEndTimer.Start();   // vangnet als het eindbericht niet aankomt
-                SetStatus("Opname wordt afgerond...");
+                SetStatus(Lang.T("Opname wordt afgerond...", "Finishing recording..."));
                 return;
             }
             if (!_receiverOn || !_pageLoaded)
             {
-                SetStatus("Zet eerst de ontvanger aan en wacht tot je geluid hoort.");
+                SetStatus(Lang.T("Zet eerst de ontvanger aan en wacht tot je geluid hoort.", "Switch the receiver on first and wait until you hear sound."));
                 return;
             }
             string r = await RunJsAsync("window.__sdrRec ? window.__sdrRec.start(128) : 'noscript'");
             if (r == null || r == "noscript")
             {
-                SetStatus("Opnemen is niet beschikbaar (hulpscript ontbreekt). Voer de installatie opnieuw uit.");
+                SetStatus(Lang.T("Opnemen is niet beschikbaar (hulpscript ontbreekt). Voer de installatie opnieuw uit.", "Recording is not available (helper script missing). Run the installation again."));
                 return;
             }
             if (r == "notap")
             {
-                SetStatus("Nog geen geluid van de WebSDR ontvangen. Wacht tot je geluid hoort en probeer opnieuw.");
+                SetStatus(Lang.T("Nog geen geluid van de WebSDR ontvangen. Wacht tot je geluid hoort en probeer opnieuw.", "No sound received from the WebSDR yet. Wait until you hear sound and try again."));
                 return;
             }
             string[] p = r.Split(':');
             if (p.Length < 2)
             {
-                SetStatus("Opnemen mislukt: " + r);
+                SetStatus(Lang.T("Opnemen mislukt: ", "Recording failed: ") + r);
                 return;
             }
             _recWav = p[0] == "wav";
@@ -4707,7 +4819,7 @@ namespace SdrTwente
             {
                 // await mag in C# 5 niet binnen een catch-blok staan
                 await RunJsAsync("window.__sdrRec ? window.__sdrRec.stop() : ''");
-                SetStatus("Kan opnamebestand niet maken: " + fileError);
+                SetStatus(Lang.T("Kan opnamebestand niet maken: ", "Cannot create recording file: ") + fileError);
                 return;
             }
             _recBytes = 0;
@@ -4716,8 +4828,8 @@ namespace SdrTwente
             _recTimer.Start();
             UpdateRecButton();
             SetStatus(_recWav
-                ? "Opname loopt (WAV, MP3-encoder niet beschikbaar)..."
-                : "Opname loopt (MP3, 128 kbit/s)...");
+                ? Lang.T("Opname loopt (WAV, MP3-encoder niet beschikbaar)...", "Recording (WAV, MP3 encoder not available)...")
+                : Lang.T("Opname loopt (MP3, 128 kbit/s)...", "Recording (MP3, 128 kbit/s)..."));
         }
 
         private void OnWebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -4810,7 +4922,7 @@ namespace SdrTwente
             if (_recBytes == 0)
             {
                 try { File.Delete(_recPath); } catch (Exception) { }
-                SetStatus("De opname was leeg en is verwijderd.");
+                SetStatus(Lang.T("De opname was leeg en is verwijderd.", "The recording was empty and has been deleted."));
                 return;
             }
 
@@ -4818,10 +4930,10 @@ namespace SdrTwente
             {
                 using (var dlg = new SaveFileDialog())
                 {
-                    dlg.Title = "Opname opslaan";
+                    dlg.Title = Lang.T("Opname opslaan", "Save recording");
                     dlg.InitialDirectory = RecDir;
                     dlg.FileName = Path.GetFileName(_recPath);
-                    dlg.Filter = _recWav ? "WAV-audio (*.wav)|*.wav" : "MP3-audio (*.mp3)|*.mp3";
+                    dlg.Filter = _recWav ? Lang.T("WAV-audio (*.wav)|*.wav", "WAV audio (*.wav)|*.wav") : Lang.T("MP3-audio (*.mp3)|*.mp3", "MP3 audio (*.mp3)|*.mp3");
                     if (dlg.ShowDialog(this) == DialogResult.OK &&
                         !string.Equals(dlg.FileName, _recPath, StringComparison.OrdinalIgnoreCase))
                     {
@@ -4833,13 +4945,13 @@ namespace SdrTwente
                         }
                         catch (Exception ex)
                         {
-                            MessageBox.Show(this, "Verplaatsen mislukt: " + ex.Message + "\n\nDe opname staat in:\n" + _recPath,
-                                "Opname", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            MessageBox.Show(this, Lang.T("Verplaatsen mislukt: ", "Moving failed: ") + ex.Message + Lang.T("\n\nDe opname staat in:\n", "\n\nThe recording is located at:\n") + _recPath,
+                                Lang.T("Opname", "Recording"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                         }
                     }
                 }
             }
-            SetStatus("Opname opgeslagen (" + ((int)dur.TotalMinutes).ToString("00") + ":" + dur.Seconds.ToString("00") + "): " + _recPath);
+            SetStatus(Lang.T("Opname opgeslagen (", "Recording saved (") + ((int)dur.TotalMinutes).ToString("00") + ":" + dur.Seconds.ToString("00") + "): " + _recPath);
         }
 
         private static void WriteWavHeader(Stream s, long dataLen, int rate)
@@ -4868,8 +4980,8 @@ namespace SdrTwente
             if (_usbMode)
             {
                 string page = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "usb-sdr.html");
-                if (File.Exists(page)) _web.CoreWebView2.Navigate(new Uri(page).AbsoluteUri);
-                else _web.CoreWebView2.NavigateToString(IdleHtml("Het bestand usb-sdr.html ontbreekt. Voer de installatie opnieuw uit."));
+                if (File.Exists(page)) _web.CoreWebView2.Navigate(new Uri(page).AbsoluteUri + "?lang=" + Lang.Code);
+                else _web.CoreWebView2.NavigateToString(IdleHtml(Lang.T("Het bestand usb-sdr.html ontbreekt. Voer de installatie opnieuw uit.", "The file usb-sdr.html is missing. Run the installation again.")));
                 return;
             }
             _web.CoreWebView2.Navigate(BaseUrl + "?tune=" + FreqString() + _currentMode);
@@ -4884,7 +4996,7 @@ namespace SdrTwente
             {
                 if (_usb != null) _usb.SetFrequency(CurrentHz, _currentMode);
                 SendUsbInfo();
-                SetStatus("Afgestemd op " + FreqString() + " kHz " + Util.ModeLabel(_currentMode) + " (" + SdrName + ").");
+                SetStatus(Lang.T("Afgestemd op ", "Tuned to ") + FreqString() + " kHz " + Util.ModeLabel(_currentMode) + " (" + SdrName + ").");
                 return;
             }
 
@@ -4906,12 +5018,12 @@ namespace SdrTwente
             string result = await RunJsAsync(js);
             if (result != "ok")
             {
-                SetStatus("Pagina wordt opnieuw geladen op " + FreqString() + " kHz " + Util.ModeLabel(_currentMode) + ".");
+                SetStatus(Lang.T("Pagina wordt opnieuw geladen op ", "Reloading page at ") + FreqString() + " kHz " + Util.ModeLabel(_currentMode) + ".");
                 NavigateTuned();
             }
             else
             {
-                SetStatus("Afgestemd op " + FreqString() + " kHz " + Util.ModeLabel(_currentMode) + ".");
+                SetStatus(Lang.T("Afgestemd op ", "Tuned to ") + FreqString() + " kHz " + Util.ModeLabel(_currentMode) + ".");
             }
         }
 
@@ -5026,21 +5138,21 @@ namespace SdrTwente
 
         private void BuildUsbOptions(FlowLayoutPanel oPanel)
         {
-            oPanel.Controls.Add(MakeHeader("USB-dongel (RTL-SDR Blog V3 / V4)"));
-            var btnUsb = MakeButton("USB-dongel koppelen", 284);
+            oPanel.Controls.Add(MakeHeader(Lang.T("USB-dongel (RTL-SDR Blog V3 / V4)", "USB dongle (RTL-SDR Blog V3 / V4)")));
+            var btnUsb = MakeButton(Lang.T("USB-dongel koppelen", "Connect USB dongle"), 284);
             btnUsb.Margin = new Padding(0, 0, 0, 2);
             btnUsb.Click += (s, e) => ConnectUsb();
-            _tips.SetToolTip(btnUsb, "Zoekt een RTL-SDR-dongel in een USB-poort en schakelt de ontvangst over naar de dongel.\nTerug naar de WebSDR: kies hierboven WebSDR, of kies een adres.");
+            _tips.SetToolTip(btnUsb, Lang.T("Zoekt een RTL-SDR-dongel in een USB-poort en schakelt de ontvangst over naar de dongel.\nTerug naar de WebSDR: kies hierboven WebSDR, of kies een adres.", "Looks for an RTL-SDR dongle in a USB port and switches reception to the dongle.\nBack to the WebSDR: choose WebSDR above, or choose an address."));
             oPanel.Controls.Add(btnUsb);
             _lblUsb = new Label
             {
                 Width = 284, Height = 32, ForeColor = Color.Gray, Font = new Font("Segoe UI", 8.5f),
-                Text = _usbModel.Length > 0 ? "Laatst gebruikt: " + _usbModel + "." : "Nog niet gekoppeld.",
+                Text = _usbModel.Length > 0 ? Lang.T("Laatst gebruikt: ", "Last used: ") + _usbModel + "." : Lang.T("Nog niet gekoppeld.", "Not connected yet."),
             };
             oPanel.Controls.Add(_lblUsb);
 
             var gainRow = new FlowLayoutPanel { Width = 284, Height = 28, Margin = new Padding(0), WrapContents = false };
-            gainRow.Controls.Add(new Label { Text = "Versterking:", Width = 110, Height = 22, ForeColor = Color.Gainsboro, TextAlign = ContentAlignment.MiddleLeft });
+            gainRow.Controls.Add(new Label { Text = Lang.T("Versterking:", "Gain:"), Width = 110, Height = 22, ForeColor = Color.Gainsboro, TextAlign = ContentAlignment.MiddleLeft });
             _cmbUsbGain = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150, MaxDropDownItems = 20 };
             _cmbUsbGain.SelectedIndexChanged += (s, e) =>
             {
@@ -5051,13 +5163,13 @@ namespace SdrTwente
                 SaveUsbSettings();
                 SendUsbInfo();
             };
-            _tips.SetToolTip(_cmbUsbGain, "Versterking van de tuner. Begin rond 30 dB; bij een lange antenne of veel storing lager.\nBij de V3 onder 24 MHz (direct sampling) heeft dit geen invloed.");
+            _tips.SetToolTip(_cmbUsbGain, Lang.T("Versterking van de tuner. Begin rond 30 dB; bij een lange antenne of veel storing lager.\nBij de V3 onder 24 MHz (direct sampling) heeft dit geen invloed.", "Gain of the tuner. Start around 30 dB; lower with a long antenna or a lot of interference.\nWith the V3 below 24 MHz (direct sampling) this has no effect."));
             gainRow.Controls.Add(_cmbUsbGain);
             oPanel.Controls.Add(gainRow);
             FillUsbGains();
 
             var ppmRow = new FlowLayoutPanel { Width = 284, Height = 28, Margin = new Padding(0), WrapContents = false };
-            ppmRow.Controls.Add(new Label { Text = "Correctie (ppm):", Width = 110, Height = 22, ForeColor = Color.Gainsboro, TextAlign = ContentAlignment.MiddleLeft });
+            ppmRow.Controls.Add(new Label { Text = Lang.T("Correctie (ppm):", "Offset (ppm):"), Width = 110, Height = 22, ForeColor = Color.Gainsboro, TextAlign = ContentAlignment.MiddleLeft });
             _numUsbPpm = new NumericUpDown { Minimum = -200, Maximum = 200, Value = Math.Max(-200, Math.Min(200, _usbPpm)), Width = 60 };
             _numUsbPpm.ValueChanged += (s, e) =>
             {
@@ -5066,20 +5178,20 @@ namespace SdrTwente
                 if (_usb != null) _usb.SetPpm(_usbPpm);
                 SaveUsbSettings();
             };
-            _tips.SetToolTip(_numUsbPpm, "Frequentiecorrectie van het kristal. De V3 en V4 hebben een nauwkeurig kristal (TCXO): meestal 0 laten.");
+            _tips.SetToolTip(_numUsbPpm, Lang.T("Frequentiecorrectie van het kristal. De V3 en V4 hebben een nauwkeurig kristal (TCXO): meestal 0 laten.", "Frequency correction of the crystal. The V3 and V4 have an accurate crystal (TCXO): usually leave at 0."));
             ppmRow.Controls.Add(_numUsbPpm);
             oPanel.Controls.Add(ppmRow);
 
-            _chkUsbBias = new CheckBox { Text = "Bias-tee aan (4,5 V op de antenne-ingang)", Width = 284, ForeColor = Color.Gainsboro, Checked = _usbBias };
+            _chkUsbBias = new CheckBox { Text = Lang.T("Bias-tee aan (4,5 V op de antenne-ingang)", "Bias tee on (4.5 V on antenna input)"), Width = 284, ForeColor = Color.Gainsboro, Checked = _usbBias };
             _chkUsbBias.CheckedChanged += (s, e) =>
             {
                 if (_usbLoading) return;
                 if (_chkUsbBias.Checked &&
                     MessageBox.Show(this,
-                        "De bias-tee zet 4,5 volt op de antenne-ingang, voor een actieve antenne of voorversterker.\n\n" +
-                        "Zet hem alleen aan als je antenne daarom vraagt. Bij een antenne die gelijkstroom kortsluit " +
-                        "(bijvoorbeeld een gesloten loop of een balun met een spoel) kan de dongel warm worden.\n\nBias-tee aanzetten?",
-                        "Bias-tee", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                        Lang.T("De bias-tee zet 4,5 volt op de antenne-ingang, voor een actieve antenne of voorversterker.\n\n", "The bias tee puts 4.5 volts on the antenna input, for an active antenna or preamplifier.\n\n") +
+                        Lang.T("Zet hem alleen aan als je antenne daarom vraagt. Bij een antenne die gelijkstroom kortsluit ", "Only switch it on if your antenna requires it. With an antenna that short-circuits direct current ") +
+                        Lang.T("(bijvoorbeeld een gesloten loop of een balun met een spoel) kan de dongel warm worden.\n\nBias-tee aanzetten?", "(for example a closed loop or a balun with a coil) the dongle may get hot.\n\nSwitch on the bias tee?"),
+                        Lang.T("Bias-tee", "Bias tee"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
                 {
                     _usbLoading = true;
                     _chkUsbBias.Checked = false;
@@ -5093,8 +5205,8 @@ namespace SdrTwente
             oPanel.Controls.Add(_chkUsbBias);
             oPanel.Controls.Add(new Label
             {
-                Text = "Eenmalig nodig: de WinUSB-driver met Zadig (zie Help, F1).",
-                Width = 284, Height = 30, ForeColor = Color.Gray, Font = new Font("Segoe UI", 8f), Margin = new Padding(0, 2, 0, 8),
+                Text = Lang.T("Eenmalig nodig: de WinUSB-driver met Zadig (zie Help, F1).", "Needed once: the WinUSB driver with Zadig (see Help, F1)."),
+                Width = 284, Height = 36, ForeColor = Color.Gray, Font = new Font("Segoe UI", 8f), Margin = new Padding(0, 2, 0, 8),
             });
             SyncSourceButtons();
         }
@@ -5104,7 +5216,7 @@ namespace SdrTwente
             if (_cmbUsbGain == null) return;
             _usbLoading = true;
             _cmbUsbGain.Items.Clear();
-            _cmbUsbGain.Items.Add("Automatisch");
+            _cmbUsbGain.Items.Add(Lang.T("Automatisch", "Automatic"));
             int sel = 0;
             for (int i = 0; i < _usbGains.Length; i++)
             {
@@ -5151,8 +5263,8 @@ namespace SdrTwente
             {
                 _web.CoreWebView2.NavigateToString(IdleHtml(SdrName));
                 SetStatus(_usbMode
-                    ? "Bron: USB-dongel. Druk op Ontvanger AAN om te luisteren."
-                    : "Bron: WebSDR (" + BaseUrl + "). Druk op Ontvanger AAN om te luisteren.");
+                    ? Lang.T("Bron: USB-dongel. Druk op Ontvanger AAN om te luisteren.", "Source: USB dongle. Press Receiver ON to listen.")
+                    : Lang.T("Bron: WebSDR (", "Source: WebSDR (") + BaseUrl + Lang.T("). Druk op Ontvanger AAN om te luisteren.", "). Press Receiver ON to listen."));
             }
         }
 
@@ -5172,10 +5284,10 @@ namespace SdrTwente
             }
             if (info.Error != null)
             {
-                _lblUsb.Text = "Niet gekoppeld: dongel niet gevonden of niet te openen.";
+                _lblUsb.Text = Lang.T("Niet gekoppeld: dongel niet gevonden of niet te openen.", "Not connected: dongle not found or cannot be opened.");
                 _lblUsb.ForeColor = Color.FromArgb(230, 130, 90);
-                SetStatus("USB-dongel niet gekoppeld.");
-                MessageBox.Show(this, info.Error, "USB-dongel", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                SetStatus(Lang.T("USB-dongel niet gekoppeld.", "USB dongle not connected."));
+                MessageBox.Show(this, info.Error, Lang.T("USB-dongel", "USB dongle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             _usbModel = info.Model;
@@ -5184,12 +5296,12 @@ namespace SdrTwente
                 _usbGains = info.Gains;
                 FillUsbGains();
             }
-            _lblUsb.Text = "Gekoppeld: " + info.Model + " (tuner " + info.Tuner + ").";
+            _lblUsb.Text = Lang.T("Gekoppeld: ", "Connected: ") + info.Model + " (tuner " + info.Tuner + ").";
             _lblUsb.ForeColor = Color.FromArgb(80, 255, 120);
             SaveUsbSettings();
             if (!_usbMode) SetSource(true);
             if (!_receiverOn) TogglePower();
-            if (_receiverOn && _usbMode) SetStatus("Gekoppeld met " + info.Model + ". Je luistert nu via de USB-dongel.");
+            if (_receiverOn && _usbMode) SetStatus(Lang.T("Gekoppeld met ", "Connected to ") + info.Model + Lang.T(". Je luistert nu via de USB-dongel.", ". You are now listening via the USB dongle."));
         }
 
         private bool StartUsb()
@@ -5217,18 +5329,18 @@ namespace SdrTwente
             {
                 if (_lblUsb != null)
                 {
-                    _lblUsb.Text = "Niet gekoppeld: dongel niet gevonden of niet te openen.";
+                    _lblUsb.Text = Lang.T("Niet gekoppeld: dongel niet gevonden of niet te openen.", "Not connected: dongle not found or cannot be opened.");
                     _lblUsb.ForeColor = Color.FromArgb(230, 130, 90);
                 }
-                SetStatus("USB-dongel kon niet worden gestart.");
-                MessageBox.Show(this, err, "USB-dongel", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                SetStatus(Lang.T("USB-dongel kon niet worden gestart.", "USB dongle could not be started."));
+                MessageBox.Show(this, err, Lang.T("USB-dongel", "USB dongle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
             _usbModel = _usb.Model;
             _usbLastCenter = 0;
             if (_lblUsb != null)
             {
-                _lblUsb.Text = "Gekoppeld: " + _usb.Model + " (tuner " + _usb.Tuner + ").";
+                _lblUsb.Text = Lang.T("Gekoppeld: ", "Connected: ") + _usb.Model + " (tuner " + _usb.Tuner + ").";
                 _lblUsb.ForeColor = Color.FromArgb(80, 255, 120);
             }
             return true;
@@ -5245,11 +5357,11 @@ namespace SdrTwente
             if (_receiverOn && _usbMode) TogglePower();
             if (_lblUsb != null)
             {
-                _lblUsb.Text = "Verbinding met de dongel verbroken.";
+                _lblUsb.Text = Lang.T("Verbinding met de dongel verbroken.", "Connection to the dongle lost.");
                 _lblUsb.ForeColor = Color.FromArgb(230, 130, 90);
             }
             SetStatus(msg);
-            MessageBox.Show(this, msg, "USB-dongel", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, msg, Lang.T("USB-dongel", "USB dongle"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         // geluid (uit de leesthread) -> pagina
@@ -5305,14 +5417,14 @@ namespace SdrTwente
         private void SendUsbInfo()
         {
             if (!_usbMode || !_pageLoaded || !_webReady) return;
-            string g = _usbGain < 0 ? "automatisch" : (_usbGain / 10.0).ToString("0.0", Inv) + " dB";
+            string g = _usbGain < 0 ? Lang.T("automatisch", "automatic") : (_usbGain / 10.0).ToString("0.0", Inv) + " dB";
             bool ds = _usb != null && _usb.DirectSampling;
             int w, sh;
             UsbPassBand(_currentMode, out w, out sh);
             try
             {
                 _web.CoreWebView2.PostWebMessageAsString("i:" + SdrName + "  |  " + FreqString() + " kHz " + Util.ModeLabel(_currentMode) +
-                    "  |  versterking " + (ds ? "n.v.t. (direct sampling)" : g) + "  |  klik in de waterval om af te stemmen");
+                    Lang.T("  |  versterking ", "  |  gain ") + (ds ? Lang.T("n.v.t. (direct sampling)", "n/a (direct sampling)") : g) + Lang.T("  |  klik in de waterval om af te stemmen", "  |  click in the waterfall to tune"));
                 _web.CoreWebView2.PostWebMessageAsString("f:" + w.ToString(Inv) + ":" + sh.ToString(Inv));
             }
             catch (Exception) { }
@@ -5343,7 +5455,7 @@ namespace SdrTwente
             if (_numUsbPpm != null) _numUsbPpm.Value = _usbPpm;
             if (_chkUsbBias != null) _chkUsbBias.Checked = _usbBias;
             _usbLoading = false;
-            if (_lblUsb != null && _usbModel.Length > 0) _lblUsb.Text = "Laatst gebruikt: " + _usbModel + ".";
+            if (_lblUsb != null && _usbModel.Length > 0) _lblUsb.Text = Lang.T("Laatst gebruikt: ", "Last used: ") + _usbModel + ".";
             FillUsbGains();
             SyncSourceButtons();
         }
@@ -5370,7 +5482,7 @@ namespace SdrTwente
             return "<html><body style='background:#141418;color:#888;font-family:Segoe UI;" +
                    "display:flex;align-items:center;justify-content:center;height:95vh'>" +
                    "<div style='text-align:center'><h2>" + System.Net.WebUtility.HtmlEncode(name) + "</h2>" +
-                   "<p>Druk op <b>Ontvanger AAN</b> om te gaan luisteren.</p></div></body></html>";
+                   Lang.T("<p>Druk op <b>Ontvanger AAN</b> om te gaan luisteren.</p></div></body></html>", "<p>Press <b>Receiver ON</b> to start listening.</p></div></body></html>");
         }
 
         // ------------------------------------------------------------------
@@ -5489,14 +5601,14 @@ namespace SdrTwente
             if (u == null) { _tbSdrUrl.Text = _sdrUrl; return; }
             if (string.Equals(u, DefaultUrl, StringComparison.OrdinalIgnoreCase))
             {
-                SetStatus("WebSDR Twente blijft altijd in de lijst staan.");
+                SetStatus(Lang.T("WebSDR Twente blijft altijd in de lijst staan.", "WebSDR Twente always stays in the list."));
                 return;
             }
             var list = LoadSdrUrlList();
             list.RemoveAll(x => string.Equals(x, u, StringComparison.OrdinalIgnoreCase));
             SaveSdrUrlList(list);
             bool current = string.Equals(u, _sdrUrl, StringComparison.OrdinalIgnoreCase);
-            SetStatus(SdrHost(u) + " is uit de lijst gehaald.");
+            SetStatus(SdrHost(u) + Lang.T(" is uit de lijst gehaald.", " has been removed from the list."));
             if (current) ApplySdrUrl(DefaultUrl); // het gebruikte adres weg: terug naar Twente
             else FillSdrUrlList();
         }
@@ -5507,8 +5619,8 @@ namespace SdrTwente
             if (u == null)
             {
                 MessageBox.Show(this,
-                    "Dit is geen geldig adres.\n\nVoorbeeld: " + DefaultUrl,
-                    "Adres SDR-ontvanger", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    Lang.T("Dit is geen geldig adres.\n\nVoorbeeld: ", "This is not a valid address.\n\nExample: ") + DefaultUrl,
+                    Lang.T("Adres SDR-ontvanger", "Address of SDR receiver"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 _tbSdrUrl.Text = _sdrUrl;
                 return;
             }
@@ -5535,13 +5647,13 @@ namespace SdrTwente
             if (!_webReady) return;
             if (_receiverOn)
             {
-                SetStatus("Verbinden met " + BaseUrl + " ...");
+                SetStatus(Lang.T("Verbinden met ", "Connecting to ") + BaseUrl + " ...");
                 NavigateTuned();
             }
             else
             {
                 _web.CoreWebView2.NavigateToString(IdleHtml(SdrName));
-                SetStatus("Ontvanger staat uit. Adres: " + BaseUrl);
+                SetStatus(Lang.T("Ontvanger staat uit. Adres: ", "Receiver is off. Address: ") + BaseUrl);
             }
         }
 

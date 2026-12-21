@@ -72,6 +72,7 @@
   </div>
   <div class="foot" id="foot">Modes: Martin M1/M2, Scottie S1/S2/DX, Robot 36/72, PD50/90/120/180. De mode wordt automatisch herkend. Stem af in USB (of LSB op 80/40 m); bij de juiste afstemming staat de toonmeter tijdens de synchronisatie op 1200 Hz.</div>
 
+<script src="lang.js"></script>
 <script src="sstv.js"></script>
 <script>
 (function () {
@@ -84,7 +85,7 @@
   var host = window.chrome && window.chrome.webview;
 
   function post(m) { if (host) host.postMessage(m); }
-  function setStatus(t) { statusEl.textContent = t; }
+  function setStatus(t) { statusEl.textContent = sdrT(t); }
 
   SstvDecoder.MODES.forEach(function (m) {
     var o = document.createElement('option'); o.value = m.name; o.textContent = m.name + '  (' + m.w + 'x' + m.rows + ')'; sel.appendChild(o);
@@ -134,7 +135,7 @@
     g.innerHTML = '';
     history.forEach(function (h) {
       var img = document.createElement('img'); img.src = h.url; img.className = 'thumb' + (h === shown ? ' sel' : '');
-      img.title = h.name + (h.path ? '\nOpgeslagen: ' + h.path : '') + '\n(klik om te tonen)';
+      img.title = h.name + (h.path ? '\n' + sdrT('Opgeslagen: ' + h.path) : '') + '\n' + sdrT('(klik om te tonen)');
       img.onclick = function () { if (!current) showEntry(h); };
       var cap = document.createElement('div'); cap.className = 'cap';
       cap.textContent = h.name.replace(/^SSTV_/, '').replace(/_/g, ' ') + (h.path ? '  \u2714' : '');
@@ -210,7 +211,7 @@
       if (shown && !shown.path) { shown.path = sp; renderGallery(); }
       setStatus('Opgeslagen: ' + sp);
     } else if (m.indexOf('dir:') === 0) {
-      var dl = document.getElementById('dirlbl'); dl.textContent = 'Map: ' + m.substring(4); dl.title = m.substring(4);
+      var dl = document.getElementById('dirlbl'); dl.textContent = sdrT('Map: ' + m.substring(4)); dl.title = m.substring(4);
     } else if (m.indexOf('info:') === 0) {
       setStatus(m.substring(5));
     }

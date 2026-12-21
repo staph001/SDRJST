@@ -56,6 +56,7 @@
   </div>
   <div class="foot" id="foot">Stem af in USB op een FT8/FT4-frequentie. De pc-klok moet op de seconde nauwkeurig staan (Windows: Instellingen &gt; Tijd &gt; Nu synchroniseren). De vertraging van de WebSDR wordt automatisch opgevangen.</div>
 
+<script src="lang.js"></script>
 <script src="ftx.js"></script>
 <script>
 (function () {
@@ -81,7 +82,7 @@
 
   function buildTune() {
     var bar = document.getElementById('tunebar');
-    bar.innerHTML = '<span style="color:var(--dim)">Afstemmen (USB):</span>';
+    bar.innerHTML = '<span style="color:var(--dim)">' + sdrT('Afstemmen (USB):') + '</span>';
     FREQS[mode].forEach(function (f) {
       var b = document.createElement('button'); b.className = 'tune';
       b.textContent = f[1] + ' ' + f[0];
@@ -94,7 +95,7 @@
     document.getElementById('bFT8').className = m === 'FT8' ? 'on' : '';
     document.getElementById('bFT4').className = m === 'FT4' ? 'on' : '';
     nextSlot = 0; buildTune();
-    statusEl.textContent = m + ' gekozen. Wachten op de volgende periode...';
+    statusEl.textContent = sdrT(m + ' gekozen. Wachten op de volgende periode...');
   }
   document.getElementById('bFT8').onclick = function () { setMode('FT8'); };
   document.getElementById('bFT4').onclick = function () { setMode('FT4'); };
@@ -183,7 +184,7 @@
   }
   function addRows(slotStart, res) {
     var sep = document.createElement('tr'); sep.className = 'sep';
-    sep.innerHTML = '<td colspan="5">\u2500\u2500 ' + mode + ' ' + utc(slotStart).replace(/(..)(..)(..)/, '$1:$2:$3') + ' UTC \u2500\u2500  ' + res.length + ' bericht(en)</td>';
+    sep.innerHTML = '<td colspan="5">\u2500\u2500 ' + mode + ' ' + utc(slotStart).replace(/(..)(..)(..)/, '$1:$2:$3') + ' UTC \u2500\u2500  ' + res.length + (sdrEnglish ? ' message(s)</td>' : ' bericht(en)</td>');
     var frag = document.createDocumentFragment();
     frag.appendChild(sep);
     var onlyCq = document.getElementById('onlyCq').checked;
@@ -228,7 +229,7 @@
     if (nextSlot + span[0] < firstAvail) nextSlot = Math.ceil((firstAvail - span[0]) / L) * L;
     if (lastAvail < nextSlot + span[1]) {
       var wait = Math.ceil(nextSlot + span[1] - lastAvail);
-      statusEl.textContent = mode + ': ontvangen... volgende decodering over ' + wait + ' s';
+      statusEl.textContent = sdrT(mode + ': ontvangen... volgende decodering over ' + wait + ' s');
       return;
     }
     var slot = nextSlot; nextSlot += L;
@@ -236,15 +237,15 @@
     var x = new Float32Array(n);
     for (var i = 0; i < n; i++) x[i] = ring[(i0 + i) % RING];
     busy = true;
-    statusEl.textContent = mode + ': decoderen...';
+    statusEl.textContent = sdrT(mode + ': decoderen...');
     setTimeout(function () {
       var t = Date.now(), res = [];
-      try { res = dec.decode(x, span[0]); } catch (e) { statusEl.textContent = 'Fout: ' + e; }
+      try { res = dec.decode(x, span[0]); } catch (e) { statusEl.textContent = sdrT('Fout: ' + e); }
       busy = false;
       addRows(slot, res);
       var avgDt = 0; res.forEach(function (r) { avgDt += r.dt; }); avgDt = res.length ? avgDt / res.length : 0;
-      statusEl.textContent = mode + ' ' + utc(slot) + ': ' + res.length + ' bericht(en) gedecodeerd (' + (Date.now() - t) + ' ms)' +
-        (res.length > 2 && Math.abs(avgDt) > 3 ? '  -  let op: grote DT, controleer de pc-klok' : '');
+      statusEl.textContent = mode + ' ' + utc(slot) + ': ' + res.length + (sdrEnglish ? ' message(s) decoded (' : ' bericht(en) gedecodeerd (') + (Date.now() - t) + ' ms)' +
+        (res.length > 2 && Math.abs(avgDt) > 3 ? (sdrEnglish ? '  -  note: large DT, check the PC clock' : '  -  let op: grote DT, controleer de pc-klok') : '');
     }, 10);
   }
   setInterval(tick, 250);

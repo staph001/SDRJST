@@ -3,6 +3,16 @@
 Zet bovenaan een blok `## <versie>` voor elke nieuwe versie. De tekst onder dat kopje komt
 automatisch op de downloadpagina en in de updatemelding van het programma.
 
+## 1.0.1.17
+- Nieuw: het programma is er nu ook in het **Engels**. Met de knop **EN** (of **NL**) naast de knop *Ontvanger AAN* wissel je van taal; de keuze staat ook in het tabblad **Opties**. Het programma start daarvoor even opnieuw.
+- De eerste keer volgt het programma de taal van Windows: Nederlands bij een Nederlandse Windows, anders Engels. Ook de decodervensters, de helptekst en de installer zijn vertaald.
+- Je instellingen, logboek en geheugenplaatsen blijven bewaard. De namen van de mappen veranderen niet.
+
+### English
+- New: the program is now also available in **English**. Use the **EN** (or **NL**) button next to the *Receiver ON* button to switch language; you can also choose it in the **Options** tab. The program restarts briefly.
+- The first time, the program follows the language of Windows: Dutch on a Dutch Windows, otherwise English. The decoder windows, help text and installer have been translated too.
+- Your settings, logbook and memories are kept. The folder names do not change.
+
 ## 1.0.1.16
 - Nieuw: luisteren met een eigen **USB-dongel** (RTL-SDR Blog V3 of V4) in plaats van via een WebSDR. In het tabblad **Opties** staat de keuze *Bron van de ontvangst* (WebSDR of USB-dongel) en de knop **USB-dongel koppelen**. Het adres van de WebSDR en het rolmenu blijven gewoon werken; kies je een adres, dan schakelt het programma terug naar de WebSDR.
 - Met de dongel werken afstemmen, geheugenplaatsen, DX-cluster, squelch, opnemen en de decoders net als bij een WebSDR. Rechts zie je een eigen waterval van 960 kHz breed; klik op een signaal om af te stemmen. Modes: AM, LSB, USB, CW en FM.

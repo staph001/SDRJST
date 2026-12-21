@@ -38,6 +38,7 @@ ps = re.sub(r"\$AppVer(\s*)= '[^']*'", lambda mm: "$AppVer" + mm.group(1) + "= '
 
 parts = [
     ('CsSource', 'SdrTwente.cs'), ('HelpersJs', 'sdr-helpers.js'),
+    ('LangJs', 'lang.js'),
     ('SstvJs', 'sstv.js'), ('SstvHtml', 'sstv.html'),
     ('FtxJs', 'ftx.js'), ('Ft8Html', 'ft8.html'),
     ('CwJs', 'cw.js'), ('CwHtml', 'cw.html'),
@@ -62,7 +63,7 @@ b64l = '\n'.join(b64[i:i + 120] for i in range(0, len(b64), 120))
 
 header = ('<# : Dit is een gecombineerd batch/PowerShell-bestand. Dubbelklik om te installeren.\n'
           '@echo off\n'
-          'title SDR Template Jan Staphorst ' + version + ' - installatie\n'
+          'title SDR Template Jan Staphorst ' + version + ' - installatie / installation\n'
           'powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$f=\'%~f0\'; Invoke-Expression ([IO.File]::ReadAllText($f))"\n'
           'exit /b\n'
           '#>\n')
@@ -90,7 +91,9 @@ if os.path.exists(cl):
 if not notes:
     notes = 'Versie ' + version
 notes += ('\n\n**Installeren:** download `' + name + '` hieronder en dubbelklik erop. '
-          'Heb je het programma al, dan kun je ook in het tabblad Opties op *Controleren op updates* klikken.')
+          'Heb je het programma al, dan kun je ook in het tabblad Opties op *Controleren op updates* klikken.'
+          '\n\n**Installing:** download `' + name + '` below and double-click it. '
+          'If you already have the program, you can also click *Check for updates* in the Options tab.')
 with open(os.path.join(out, 'release-notes.md'), 'w', encoding='utf-8') as f:
     f.write(notes + '\n')
 

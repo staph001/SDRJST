@@ -80,6 +80,7 @@
   <div id="out"></div>
   <div class="foot">Zet de ontvanger op USB of LSB en stem af op een RTTY-signaal (twee tonen naast elkaar). De decoder zoekt zelf de tonen en de polariteit; kies alleen de juiste snelheid en shift.</div>
 
+<script src="lang.js"></script>
 <script src="rtty.js"></script>
 <script>
 (function () {
@@ -103,7 +104,7 @@
   });
   // DWD Pinneberg: USB, 1 kHz onder de middenfrequentie (signaal rond 1000 Hz)
   [[147.3, 85, 'LF 147,3'], [4583, 450, '4583'], [7646, 450, '7646'], [10100.8, 450, '10100,8']].forEach(function (f) {
-    var b = document.createElement('button'); b.className = 'tune wx'; b.textContent = f[2] + ' kHz';
+    var b = document.createElement('button'); b.className = 'tune wx'; b.textContent = (sdrEnglish ? f[2].replace(',', '.') : f[2]) + ' kHz';
     b.title = '50 Bd, shift ' + f[1] + ' Hz';
     b.onclick = function () { setParams(50, f[1]); dec.setCenter(1000); post('tune:' + (f[0] - 1).toFixed(1) + ':usb'); };
     $('wxbar').appendChild(b);
@@ -169,7 +170,7 @@
     $('snrbar').style.background = dec.open ? '#50ff78' : '#607080';
     $('snrsq').style.left = Math.min(100, dec.squelch * 4) + '%';
     $('ind').style.left = (50 + 46 * Math.max(-1, Math.min(1, dec.tone * (dec.polarity || 1)))) + '%';
-    $('pol').textContent = dec.fs ? (dec.polarity < 0 ? 'polariteit: omgekeerd' : 'polariteit: normaal') : '';
+    $('pol').textContent = dec.fs ? sdrT(dec.polarity < 0 ? 'polariteit: omgekeerd' : 'polariteit: normaal') : '';
     drawSpec();
   }, 60);
 

@@ -52,6 +52,7 @@
   </div>
   <div class="foot">Weerkaarten worden uitgezonden volgens een vast schema (zie de websites van DWD en de Met Office). Een kaart duurt ongeveer 10 tot 20 minuten. Start, uitlijning en scheefstand gaan automatisch; met de schuifjes kun je bijstellen.</div>
 
+<script src="lang.js"></script>
 <script src="fax.js"></script>
 <script>
 (function () {
@@ -66,8 +67,8 @@
   var status = document.getElementById('status');
 
   [['DWD Pinneberg', 3855], ['DWD Pinneberg', 7880], ['DWD Pinneberg', 13882.5], ['Northwood', 2618.5], ['Northwood', 4610], ['Northwood', 8040], ['Northwood', 11086.5]].forEach(function (s) {
-    var b = document.createElement('button'); b.className = 'tune'; b.textContent = s[0] + ' ' + String(s[1]).replace('.', ',');
-    b.title = 'Kiesfrequentie ' + (s[1] - 1.9).toFixed(1).replace('.', ',') + ' kHz USB';
+    var b = document.createElement('button'); b.className = 'tune'; b.textContent = s[0] + ' ' + (sdrEnglish ? String(s[1]) : String(s[1]).replace('.', ','));
+    b.title = sdrT('Kiesfrequentie ' + (s[1] - 1.9).toFixed(1).replace('.', ',') + ' kHz USB');
     b.onclick = function () { post('tune:' + (s[1] - 1.9).toFixed(1) + ':usb'); };
     document.getElementById('tunebar').appendChild(b);
   });
@@ -77,7 +78,7 @@
     if (cv.height !== h) { cv.height = h; }
     ctx.drawImage(off, 0, 0, 1200, h, 0, 0, 1200, h);
   }
-  dec.onStatus = function (t) { status.textContent = t; };
+  dec.onStatus = function (t) { status.textContent = sdrT(t); };
   dec.onStart = function () {
     rows = 0; startTime = stamp();
     octx.fillStyle = '#fff'; octx.fillRect(0, 0, 1200, 4000); show();
@@ -119,7 +120,7 @@
 
   document.getElementById('lpm').onchange = function () { dec.lpm = +this.value; };
   document.getElementById('auto').onchange = function () { dec.autoStart = this.checked; };
-  document.getElementById('bStart').onclick = function () { if (!dec.fs) { status.textContent = 'Nog geen geluid ontvangen. Zet de ontvanger aan.'; return; } dec.manualStart(); };
+  document.getElementById('bStart').onclick = function () { if (!dec.fs) { status.textContent = sdrT('Nog geen geluid ontvangen. Zet de ontvanger aan.'); return; } dec.manualStart(); };
   document.getElementById('bStop').onclick = function () { dec.stop(); };
   document.getElementById('bSave').onclick = function () { post('save:Weerfax_' + (startTime || stamp()) + '|' + cropUrl()); };
   document.getElementById('bDir').onclick = function () { post('opendir'); };
@@ -139,11 +140,11 @@
       for (var i = 0; i < n; i++) { var v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8); if (v > 32767) v -= 65536; x[i] = v / 32768; }
       dec.process(x, fs);
     } else if (m.indexOf('autosaved:') === 0) {
-      status.textContent = 'Automatisch opgeslagen: ' + m.substring(m.indexOf('|') + 1);
+      status.textContent = sdrT('Automatisch opgeslagen: ' + m.substring(m.indexOf('|') + 1));
     } else if (m.indexOf('saved:') === 0) {
-      status.textContent = 'Opgeslagen: ' + m.substring(6);
+      status.textContent = sdrT('Opgeslagen: ' + m.substring(6));
     } else if (m.indexOf('dir:') === 0) {
-      var dl = document.getElementById('dirlbl'); dl.textContent = 'Map: ' + m.substring(4); dl.title = m.substring(4);
+      var dl = document.getElementById('dirlbl'); dl.textContent = sdrT('Map: ' + m.substring(4)); dl.title = m.substring(4);
     } else if (m.indexOf('info:') === 0) {
       status.textContent = m.substring(5);
     }
