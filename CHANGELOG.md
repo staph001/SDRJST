@@ -3,6 +3,14 @@
 Zet bovenaan een blok `## <versie>` voor elke nieuwe versie. De tekst onder dat kopje komt
 automatisch op de downloadpagina en in de updatemelding van het programma.
 
+## 1.0.1.18
+- De tabbladen **Condities**, **Frequentie**, **Opties** en **Notch** staan nu rechts, onder de geheugenknoppen. Daar is veel meer ruimte: de instellingen staan in kolommen naast elkaar. Sleep de lijn boven het DX-cluster om het vak groter of kleiner te maken; het programma onthoudt de hoogte.
+- Het venster bij het opstarten heeft een nieuwe tekst: het programma start standaard met SDR Twente, en je kunt ook andere SDR-ontvangers toevoegen. Ben je tevreden, dan kun je via [www.sdrtemplate.nl](https://www.sdrtemplate.nl) een donatie doen.
+
+### English
+- The **Conditions**, **Frequency**, **Options** and **Notch** tabs are now on the right, below the memory buttons. There is much more room there: the settings are arranged in columns side by side. Drag the line above the DX cluster to make the area larger or smaller; the program remembers the height.
+- The window at startup has a new text: the program starts with SDR Twente by default, and you can also add other SDR receivers. If you are happy with the program, you can make a donation via [www.sdrtemplate.nl](https://www.sdrtemplate.nl).
+
 ## 1.0.1.17
 - Nieuw: het programma is er nu ook in het **Engels**. Met de knop **EN** (of **NL**) naast de knop *Ontvanger AAN* wissel je van taal; de keuze staat ook in het tabblad **Opties**. Het programma start daarvoor even opnieuw.
 - De eerste keer volgt het programma de taal van Windows: Nederlands bij een Nederlandse Windows, anders Engels. Ook de decodervensters, de helptekst en de installer zijn vertaald.

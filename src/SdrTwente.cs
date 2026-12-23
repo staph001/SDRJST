@@ -30,7 +30,8 @@ namespace SdrTwente
     internal static class AppInfo
     {
         public const string Name = "SDR Template Jan Staphorst";
-        public const string Version = "1.0.1.17";
+        public const string Version = "1.0.1.18";
+        public const string Website = "https://www.sdrtemplate.nl";
         public static string Title { get { return Name + " " + Version; } }
     }
 
@@ -276,7 +277,7 @@ namespace SdrTwente
     public class StartupNotice : Form
     {
         private readonly Timer _timer;
-        private int _left = 10;
+        private int _left = 20;
         private readonly Button _ok;
 
         public StartupNotice(Icon icon)
@@ -285,7 +286,7 @@ namespace SdrTwente
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterParent;
             MinimizeBox = false; MaximizeBox = false; ShowInTaskbar = false;
-            ClientSize = new Size(500, 230);
+            ClientSize = new Size(540, 322);
             Font = new Font("Segoe UI", 9.5f);
             BackColor = Color.FromArgb(32, 36, 44);
             ForeColor = Color.Gainsboro;
@@ -297,28 +298,55 @@ namespace SdrTwente
 
             Controls.Add(new Label
             {
-                Text = Lang.T("Koppeling met SDR Twente", "Connecting to SDR Twente"),
-                Left = 100, Top = 20, Width = 380, Height = 28,
+                Text = Lang.T("Welkom bij SDR Template", "Welcome to SDR Template"),
+                Left = 100, Top = 20, Width = 420, Height = 28,
                 Font = new Font("Segoe UI", 13f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(150, 190, 255),
             });
             Controls.Add(new Label
             {
-                Text = Lang.T("Dit programma maakt nu een koppeling met de WebSDR-ontvanger van de ", "This program will now connect to the WebSDR receiver of the ") +
-                       Lang.T("Universiteit Twente (University of Twente) in Enschede.\n\n", "University of Twente in Enschede, the Netherlands.\n\n") +
-                       "http://websdr.ewi.utwente.nl:8901/",
-                Left = 100, Top = 54, Width = 380, Height = 90,
+                Text = Lang.T("Het programma start standaard met SDR Twente, de WebSDR-ontvanger van de Universiteit Twente in Enschede.\n\nJe kunt ook andere SDR-ontvangers toevoegen: vul het adres in op het tabblad Opties, onder de geheugenknoppen.",
+                              "By default the program starts with SDR Twente, the WebSDR receiver of the University of Twente in Enschede, the Netherlands.\n\nYou can also add other SDR receivers: enter the address in the Options tab, below the memory buttons."),
+                Left = 100, Top = 54, Width = 420, Height = 104,
             });
             Controls.Add(new Label
             {
+                Text = Lang.T("Ben je tevreden over het programma?", "Are you happy with the program?"),
+                Left = 100, Top = 164, Width = 420, Height = 22,
+                Font = new Font("Segoe UI", 10f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(255, 190, 110),
+            });
+            Controls.Add(new Label
+            {
+                Text = Lang.T("Wil je dan een donatie doen? Dat kan via de website:", "Would you like to make a donation? You can do so on the website:"),
+                Left = 100, Top = 188, Width = 420, Height = 22,
+            });
+            var link = new LinkLabel
+            {
+                Text = "www.sdrtemplate.nl",
+                Left = 100, Top = 212, Width = 420, Height = 24,
+                Font = new Font("Segoe UI", 11f, FontStyle.Bold),
+                LinkColor = Color.FromArgb(120, 180, 255), ActiveLinkColor = Color.White,
+                VisitedLinkColor = Color.FromArgb(120, 180, 255),
+            };
+            link.LinkClicked += (s, e) =>
+            {
+                // niet meer vanzelf sluiten terwijl de gebruiker op de website kijkt
+                _timer.Stop();
+                _ok.Text = "OK";
+                try { System.Diagnostics.Process.Start(AppInfo.Website); } catch (Exception) { }
+            };
+            Controls.Add(link);
+            Controls.Add(new Label
+            {
                 Text = AppInfo.Title,
-                Left = 100, Top = 150, Width = 380, Height = 20,
+                Left = 100, Top = 282, Width = 310, Height = 20,
                 ForeColor = Color.Gray, Font = new Font("Segoe UI", 8.5f),
             });
 
             _ok = new Button
             {
-                Text = "OK (10)", Left = 390, Top = 184, Width = 90, Height = 30,
+                Text = "OK (" + _left + ")", Left = 430, Top = 274, Width = 90, Height = 30,
                 DialogResult = DialogResult.OK,
                 FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(30, 110, 200), ForeColor = Color.White,
             };
@@ -326,6 +354,7 @@ namespace SdrTwente
             Controls.Add(_ok);
             AcceptButton = _ok;
             CancelButton = _ok;
+            ActiveControl = _ok;
 
             _timer = new Timer { Interval = 1000 };
             _timer.Tick += (s, e) =>
@@ -1448,7 +1477,10 @@ namespace SdrTwente
                 int x = 0, y = 2;
                 g.DrawString(Lang.T("HF-condities", "HF conditions"), _fTitle, title, x, y);
                 y += 22;
-                const int cBand = 76, cCell = 98, h = 23;
+                const int cBand = 76;
+                // cellen groeien mee met de breedte en hoogte van het vlak
+                int cCell = Math.Max(98, (Width - cBand - 8) / 2);
+                int h = Math.Max(23, Math.Min(32, (Height - 60) / 4));
                 g.DrawString("Band", _fLabel, dim, x, y);
                 g.DrawString(Lang.T("Dag", "Day"), _fLabel, dim, x + cBand, y);
                 g.DrawString(Lang.T("Nacht", "Night"), _fLabel, dim, x + cBand + cCell + 6, y);
@@ -1463,7 +1495,7 @@ namespace SdrTwente
                     var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
                     foreach (var b in _bands)
                     {
-                        g.DrawString(b[0], _fBand, white, x, y + 3);
+                        g.DrawString(b[0], _fBand, white, x, y + (h - 4 - _fBand.Height) / 2);
                         for (int i = 0; i < 2; i++)
                         {
                             var rect = new Rectangle(x + cBand + i * (cCell + 6), y, cCell, h - 4);
@@ -1522,10 +1554,14 @@ namespace SdrTwente
             Lang.T("- Staat er 'geen meting', dan geeft de WebSDR-pagina (nog) geen signaalsterkte door; wacht even of zet de ontvanger uit en aan.", "- If it says 'no reading', the WebSDR page is not (yet) reporting a signal strength; wait a moment or switch the receiver off and on."),
             "",
             Lang.T("# Geheugenplaatsen", "# Memories"),
-            Lang.T("- De 40 geheugentoetsen staan rechts, boven het DX-cluster.", "- The 40 memory buttons are on the right, above the DX cluster."),
+            Lang.T("- De 40 geheugentoetsen staan rechts, onder de waterval.", "- The 40 memory buttons are on the right, below the waterfall."),
             Lang.T("- Druk op SAVE (of Ctrl+S) en klik daarna op een plaats M1 t/m M40. Frequentie en mode worden opgeslagen; je kunt een naam geven.", "- Press SAVE (or Ctrl+S) and then click a slot M1 to M40. Frequency and mode are stored; you can give it a name."),
             Lang.T("- Klik op een gevulde plaats om erop af te stemmen.", "- Click a filled slot to tune to it."),
             Lang.T("- Rechtsklik op een plaats om de naam te wijzigen of de plaats te wissen. Esc annuleert SAVE.", "- Right-click a slot to change its name or clear it. Esc cancels SAVE."),
+            "",
+            Lang.T("# Condities, Frequentie, Opties en Notch", "# Conditions, Frequency, Options and Notch"),
+            Lang.T("- Deze tabbladen staan rechts, onder de geheugentoetsen. Sleep de lijn tussen de tabbladen en het DX-cluster om ze groter of kleiner te maken; het programma onthoudt de hoogte.", "- These tabs are on the right, below the memory buttons. Drag the line between the tabs and the DX cluster to make them larger or smaller; the program remembers the height."),
+            Lang.T("- Zet je in Opties het rechterdeel uit, dan staan de tabbladen links onder de knoppen.", "- If you switch off the right-hand side in Options, the tabs are on the left, below the buttons."),
             "",
             Lang.T("# HF-condities", "# HF conditions"),
             Lang.T("- In het tabblad Condities staan de HF-condities van HamQSL.com voor dag en nacht: Goed (groen), Redelijk (oranje), Slecht (rood).", "- The Conditions tab shows the HF conditions from HamQSL.com for day and night: Good (green), Fair (orange), Poor (red)."),
@@ -3174,6 +3210,10 @@ namespace SdrTwente
         private bool _squelchOpen = true;   // geluid komt door (melding van de pagina)
         private bool _siteSquelch;          // geen S-meter: de aan/uit-squelch van de WebSDR wordt gebruikt
         private Panel _memStrip;
+        private TabControl _tabs;           // Condities, Frequentie, Opties, Notch
+        private SplitContainer _lowSplit;   // onder de geheugentoetsen: tabbladen boven, DX-cluster onder
+        private int _tabsHeight;            // door de gebruiker gesleepte hoogte van de tabbladen (0 = automatisch)
+        private bool _tabsDragging;
         private bool _sqLoading;
         private Timer _cropTimer;
         private bool _recording;
@@ -3598,8 +3638,9 @@ namespace SdrTwente
             _split.Panel1.BackColor = BgDark;
             Controls.Add(_split);
 
-            // -- onderste deel: tabbladen ---------------------------------
-            var tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(5, 4) };
+            // -- tabbladen: staan rechts onder de geheugentoetsen (zie PlaceTabs) --
+            var tabs = new TabControl { Dock = DockStyle.Fill, Padding = new Point(16, 6) };
+            _tabs = tabs;
             var tabMem = new TabPage(Lang.T("Condities", "Conditions")) { BackColor = BgDark, ForeColor = Color.Gainsboro };
             var tabFreq = new TabPage(Lang.T("Frequentie", "Frequency")) { BackColor = BgDark, ForeColor = Color.Gainsboro };
             var tabOpt = new TabPage(Lang.T("Opties", "Options")) { BackColor = BgDark, ForeColor = Color.Gainsboro };
@@ -3608,9 +3649,8 @@ namespace SdrTwente
             tabs.TabPages.Add(tabOpt);
             var tabAudio = new TabPage("Notch") { BackColor = BgDark, ForeColor = Color.Gainsboro };
             tabs.TabPages.Add(tabAudio);
-            _split.Panel1.Controls.Add(tabs);
 
-            // -- bovenste deel: altijd zichtbaar --------------------------
+            // -- linkerkant: altijd zichtbaar -----------------------------
             var top = new FlowLayoutPanel
             {
                 Dock = DockStyle.Top,
@@ -3894,13 +3934,19 @@ namespace SdrTwente
             // -- tabblad Condities (HF-condities) --------------------------
             // de geheugentoetsen staan nu rechts, boven het DX-cluster (BuildMemoryStrip)
             var memPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(6), AutoScroll = true };
-            _hf = new HfConditionsView { BackColor = BgDark, Margin = new Padding(0, 6, 0, 0) };
+            _hf = new HfConditionsView { BackColor = BgDark, Margin = Padding.Empty };
             _tips.SetToolTip(_hf, Lang.T("HF-condities van HamQSL.com. Rechtsklik: vernieuwen of website openen.", "HF conditions from HamQSL.com. Right-click: refresh or open website."));
             memPanel.Controls.Add(_hf);
+            memPanel.Resize += (s, e) =>
+            {
+                _hf.Size = new Size(Math.Max(284, Math.Min(620, memPanel.ClientSize.Width - 24)),
+                                    Math.Max(152, Math.Min(188, memPanel.ClientSize.Height - 20)));
+            };
             tabMem.Controls.Add(memPanel);
 
             // -- tabblad Frequentie ---------------------------------------
-            var fPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(6), AutoScroll = true };
+            var fTab = MakeTabFlow(tabFreq);
+            var fPanel = MakeColumn(fTab);
             fPanel.Controls.Add(MakeHeader(Lang.T("Frequentie invoeren (kHz)", "Enter frequency (kHz)")));
             var freqRow = new FlowLayoutPanel { Width = 290, Height = 36, Margin = Padding.Empty };
             _numFreq = new NumericUpDown
@@ -3924,6 +3970,7 @@ namespace SdrTwente
                 stepRow.Controls.Add(MakeStepButton(st));
             fPanel.Controls.Add(stepRow);
 
+            fPanel = MakeColumn(fTab);
             fPanel.Controls.Add(MakeHeader(Lang.T("Voorkeuze / banden", "Presets / bands")));
             _cmbPreset = new ComboBox { Width = 284, DropDownStyle = ComboBoxStyle.DropDownList };
             foreach (var p in Presets) _cmbPreset.Items.Add(p.Naam);
@@ -3934,10 +3981,11 @@ namespace SdrTwente
                 TuneTo((decimal)p.Khz, p.Mode);
             };
             fPanel.Controls.Add(_cmbPreset);
-            tabFreq.Controls.Add(fPanel);
 
             // -- tabblad Opties -------------------------------------------
-            var oPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(6), AutoScroll = true };
+            // kolommen naast elkaar; past dat niet in de breedte, dan komen ze onder elkaar
+            var oTab = MakeTabFlow(tabOpt);
+            var oPanel = MakeColumn(oTab);
             oPanel.Controls.Add(MakeHeader("Taal / Language"));
             var cmbLang = new ComboBox { Width = 284, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, 0, 8) };
             cmbLang.Items.Add("Nederlands");
@@ -3990,7 +4038,9 @@ namespace SdrTwente
             btnUrlDefault.Click += (s, e) => ApplySdrUrl(DefaultUrl);
             urlRow.Controls.Add(btnUrlDefault);
             oPanel.Controls.Add(urlRow);
-            BuildUsbOptions(oPanel);
+            BuildUsbOptions(MakeColumn(oTab));
+            oPanel = MakeColumn(oTab);
+            oPanel.Controls.Add(MakeHeader(Lang.T("Geluid en weergave", "Sound and display")));
             _chkMute = new CheckBox { Text = Lang.T("Geluid dempen (mute)", "Mute sound"), Width = 284, ForeColor = Color.Gainsboro };
             _chkMute.CheckedChanged += (s, e) => { if (_webReady) _web.CoreWebView2.IsMuted = _chkMute.Checked; };
             oPanel.Controls.Add(_chkMute);
@@ -3998,6 +4048,7 @@ namespace SdrTwente
             _chkShowSite.CheckedChanged += (s, e) =>
             {
                 _split.Panel2Collapsed = !_chkShowSite.Checked;
+                PlaceTabs();
                 if (!_chkShowSite.Checked) Width = 360;
                 else if (Width < 1000) Width = 1440;
             };
@@ -4028,6 +4079,8 @@ namespace SdrTwente
             btnReload.Margin = new Padding(0, 8, 0, 8);
             btnReload.Click += (s, e) => { if (_receiverOn) NavigateTuned(); };
             oPanel.Controls.Add(btnReload);
+            oPanel = MakeColumn(oTab);
+            oPanel.Controls.Add(MakeHeader(Lang.T("Updates en mappen", "Updates and folders")));
             var btnUpd = MakeButton(Lang.T("Controleren op updates", "Check for updates"), 284);
             btnUpd.Margin = new Padding(0, 0, 0, 2);
             btnUpd.Click += async (s, e) =>
@@ -4048,18 +4101,15 @@ namespace SdrTwente
             lnkRel.LinkClicked += (s, e) => Updater.OpenReleasesPage();
             oPanel.Controls.Add(lnkRel);
             var btnFolder = MakeButton(Lang.T("Map met logboek openen", "Open logbook folder"), 284);
+            btnFolder.Margin = Padding.Empty;
             btnFolder.Click += (s, e) =>
             {
                 try { Directory.CreateDirectory(Util.DataDir); System.Diagnostics.Process.Start("explorer.exe", "\"" + Util.DataDir + "\""); }
                 catch (Exception) { }
             };
             oPanel.Controls.Add(btnFolder);
-            oPanel.Controls.Add(new Label
-            {
-                Text = Lang.T("Sneltoetsen:\nF1  help\nF2  station loggen\nF3  logboek openen\nF4  SSTV-venster\nF5  FT8/FT4-venster\nF6  CW-decoder\nF7  Weerfax\nF8  RTTY-decoder\nCtrl+S  opslaan in geheugen\nEsc  opslaan annuleren", "Keyboard shortcuts:\nF1  help\nF2  log station\nF3  open logbook\nF4  SSTV window\nF5  FT8/FT4 window\nF6  CW decoder\nF7  weather fax\nF8  RTTY decoder\nCtrl+S  store in memory\nEsc  cancel storing"),
-                Width = 284, Height = 212, ForeColor = Color.Gray, Margin = new Padding(0, 10, 0, 0),
-            });
             var btnRecDir = MakeButton(Lang.T("Map met opnamen openen", "Open recordings folder"), 284);
+            btnRecDir.Margin = new Padding(0, 4, 0, 0);
             btnRecDir.Click += (s, e) =>
             {
                 try { Directory.CreateDirectory(RecDir); System.Diagnostics.Process.Start("explorer.exe", "\"" + RecDir + "\""); }
@@ -4071,7 +4121,12 @@ namespace SdrTwente
                 Text = AppInfo.Name + Lang.T("\nVersie ", "\nVersion ") + AppInfo.Version,
                 Width = 284, Height = 40, ForeColor = Color.FromArgb(150, 190, 255), Margin = new Padding(0, 12, 0, 0),
             });
-            tabOpt.Controls.Add(oPanel);
+            oPanel = MakeColumn(oTab);
+            oPanel.Controls.Add(new Label
+            {
+                Text = Lang.T("Sneltoetsen:\nF1  help\nF2  station loggen\nF3  logboek openen\nF4  SSTV-venster\nF5  FT8/FT4-venster\nF6  CW-decoder\nF7  Weerfax\nF8  RTTY-decoder\nCtrl+S  opslaan in geheugen\nEsc  opslaan annuleren", "Keyboard shortcuts:\nF1  help\nF2  log station\nF3  open logbook\nF4  SSTV window\nF5  FT8/FT4 window\nF6  CW decoder\nF7  weather fax\nF8  RTTY decoder\nCtrl+S  store in memory\nEsc  cancel storing"),
+                Width = 284, Height = 212, ForeColor = Color.Gray, Margin = Padding.Empty,
+            });
             BuildAudioTab(tabAudio);
 
             // statusregel onderaan het linkerpaneel
@@ -4104,10 +4159,80 @@ namespace SdrTwente
             _web.Resize += (s, e) => { if (_cropTimer != null && _pageLoaded) { _cropTimer.Stop(); _cropTimer.Start(); } };
 
             _dx = new DxClusterView(this) { Dock = DockStyle.Fill };
-            _rightSplit.Panel2.Controls.Add(_dx);
+            _lowSplit = new SplitContainer
+            {
+                Dock = DockStyle.Fill,
+                Orientation = Orientation.Horizontal,
+                FixedPanel = FixedPanel.Panel1,
+                BackColor = Color.FromArgb(50, 55, 66),
+                SplitterWidth = 5,
+            };
+            _lowSplit.Panel1.BackColor = BgDark;
+            _lowSplit.Panel2.Controls.Add(_dx);
+            _lowSplit.Resize += (s, e) => FitTabs();
+            _lowSplit.SplitterMoving += (s, e) => { _tabsDragging = true; };
+            _lowSplit.SplitterMoved += (s, e) =>
+            {
+                if (_tabsDragging) _tabsHeight = _lowSplit.SplitterDistance;
+                _tabsDragging = false;
+            };
             BuildMemoryStrip();
+            _rightSplit.Panel2.Controls.Add(_lowSplit);
             _rightSplit.Panel2.Controls.Add(_memStrip);
-            _dx.BringToFront();   // DX-cluster vult de ruimte onder de geheugentoetsen
+            _lowSplit.BringToFront();   // vult de ruimte onder de geheugentoetsen
+            PlaceTabs();
+        }
+
+        private const int TabsHeight = 292, TabsMin = 120, DxMin = 110;
+
+        // De tabbladen staan onder de geheugentoetsen. Is het rechterdeel verborgen,
+        // dan komen ze links onder de knoppen, zodat de opties bereikbaar blijven.
+        private void PlaceTabs()
+        {
+            if (_lowSplit == null) return;
+            Control home = _chkShowSite.Checked ? _lowSplit.Panel1 : _split.Panel1;
+            if (_tabs.Parent == home) return;
+            home.Controls.Add(_tabs);
+            _tabs.BringToFront();
+        }
+
+        // Hoogte van de tabbladen: wat de gebruiker heeft gesleept, anders ruim genoeg voor
+        // alle opties. Het DX-cluster houdt altijd een stuk over.
+        private void FitTabs()
+        {
+            int room = _lowSplit.Height - _lowSplit.SplitterWidth;
+            if (room < TabsMin + DxMin) return;
+            int want = _tabsHeight > 0 ? _tabsHeight : Math.Min(TabsHeight, room * 62 / 100);
+            want = Math.Max(TabsMin, Math.Min(room - DxMin, want));
+            if (want == _lowSplit.SplitterDistance) return;
+            try { _lowSplit.SplitterDistance = want; } catch (Exception) { }
+        }
+
+        // Inhoud van een tabblad: kolommen naast elkaar, met schuifbalk als het niet past
+        private static FlowLayoutPanel MakeTabFlow(TabPage tab)
+        {
+            var f = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(8, 6, 0, 6), AutoScroll = true };
+            // te smal voor twee kolommen: alles onder elkaar in plaats van opzij schuiven
+            f.Resize += (s, e) =>
+            {
+                bool single = f.ClientSize.Width < 640;
+                foreach (Control c in f.Controls)
+                    if (f.GetFlowBreak(c) != single) f.SetFlowBreak(c, single);
+            };
+            tab.Controls.Add(f);
+            return f;
+        }
+
+        private static FlowLayoutPanel MakeColumn(FlowLayoutPanel parent)
+        {
+            var c = new FlowLayoutPanel
+            {
+                FlowDirection = FlowDirection.TopDown, WrapContents = false,
+                AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Margin = new Padding(0, 0, 24, 8),
+            };
+            parent.Controls.Add(c);
+            return c;
         }
 
         // 40 geheugentoetsen in een strook boven het DX-cluster, met SAVE links ernaast.
@@ -4179,10 +4304,10 @@ namespace SdrTwente
                     int r = i / cols, c = i % cols;
                     _memButtons[i].SetBounds(x0 + c * (bw + MemGap), MemPad + r * (MemBtnH + MemGap), bw, MemBtnH);
                 }
-                // onder de geheugentoetsen moet nog een stuk DX-cluster zichtbaar blijven
+                // onder de geheugentoetsen moeten de tabbladen en een stuk DX-cluster zichtbaar blijven
                 if (_rightSplit != null)
                 {
-                    int min = h + 130;
+                    int min = h + TabsMin + DxMin + 5;
                     if (_rightSplit.Panel2MinSize != min && _rightSplit.Height > min + _rightSplit.Panel1MinSize + _rightSplit.SplitterWidth)
                     {
                         try { _rightSplit.Panel2MinSize = min; } catch (Exception) { }
@@ -4539,7 +4664,8 @@ namespace SdrTwente
 
         private void BuildAudioTab(TabPage tab)
         {
-            var p = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(6), AutoScroll = true };
+            var flow = MakeTabFlow(tab);
+            var p = MakeColumn(flow);
             p.Controls.Add(MakeHeader(Lang.T("Fluittonen wegfilteren", "Filter out whistles")));
             _chkAutoNotch = new CheckBox { Text = Lang.T("Fluittonen automatisch wegfilteren", "Filter out whistles automatically"), Width = 284, ForeColor = Color.Gainsboro };
             _chkAutoNotch.CheckedChanged += async (s, e) =>
@@ -4551,12 +4677,12 @@ namespace SdrTwente
             p.Controls.Add(_chkAutoNotch);
             _lblAuto = new Label { Width = 284, Height = 20, ForeColor = Color.FromArgb(80, 255, 120), Font = new Font("Segoe UI", 8.5f) };
             p.Controls.Add(_lblAuto);
+            p = MakeColumn(flow);
             p.Controls.Add(new Label
             {
                 Text = Lang.T("Het programma zoekt zelf een storende, constante fluittoon en filtert die weg. Is de toon verdwenen, dan gaat het filter na een paar seconden vanzelf uit.\n\nDe decoders (SSTV, FT8, CW, weerfax) krijgen altijd het onbewerkte geluid.", "The program looks for an annoying, constant whistle by itself and filters it out. When the tone is gone, the filter switches itself off after a few seconds.\n\nThe decoders (SSTV, FT8, CW, weather fax) always receive the unprocessed sound."),
-                Width = 284, Height = 110, ForeColor = Color.Gray, Font = new Font("Segoe UI", 8f), Margin = new Padding(0, 6, 0, 0),
+                Width = 284, Height = 140, ForeColor = Color.Silver, Font = new Font("Segoe UI", 8.5f), Margin = new Padding(0, 6, 0, 0),
             });
-            tab.Controls.Add(p);
             UpdateAudioLabels();
         }
 
@@ -5698,6 +5824,8 @@ namespace SdrTwente
                         _numCropTop.Value = Math.Max(_numCropTop.Minimum, Math.Min(_numCropTop.Maximum, ct));
                         _numCropBottom.Value = Math.Max(_numCropBottom.Minimum, Math.Min(_numCropBottom.Maximum, cb));
                     }
+                    int th;
+                    if (parts.Length >= 10 && int.TryParse(parts[9], out th) && th >= TabsMin) _tabsHeight = th;
                 }
             }
             catch (Exception) { }
@@ -5710,7 +5838,7 @@ namespace SdrTwente
             {
                 Directory.CreateDirectory(Util.DataDir);
                 File.WriteAllText(SettingsFile,
-                    FreqString() + ";" + _currentMode + ";" + (_chkMute.Checked ? "1" : "0") + ";" + _cmbStep.SelectedIndex + ";" + (_chkCrop.Checked ? "1" : "0") + ";" + (_squelchLevel > 0 ? "1" : "0") + ";" + (int)_numCropTop.Value + ";" + (int)_numCropBottom.Value + ";" + _squelchLevel);
+                    FreqString() + ";" + _currentMode + ";" + (_chkMute.Checked ? "1" : "0") + ";" + _cmbStep.SelectedIndex + ";" + (_chkCrop.Checked ? "1" : "0") + ";" + (_squelchLevel > 0 ? "1" : "0") + ";" + (int)_numCropTop.Value + ";" + (int)_numCropBottom.Value + ";" + _squelchLevel + ";" + _tabsHeight);
             }
             catch (Exception) { }
         }
