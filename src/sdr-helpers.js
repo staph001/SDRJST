@@ -373,11 +373,18 @@
 
   var cropOn = false, cropTimer = null, extraTop = 0, extraBottom = 0;
 
+  function bandHeight(m) {
+    return Math.max(20, m.bottom - m.top + 6 + extraTop + extraBottom);
+  }
+
   function applyCrop() {
     if (!cropOn) return null;
     var m = measure();
     if (!m) return null;
-    window.scrollTo(Math.max(0, m.left - 2), Math.max(0, m.top - 2 - extraTop));
+    var top = m.top - 2 - extraTop, short = bandHeight(m) - window.innerHeight;
+    // vlak te laag: de frequentieschaal onderaan blijft in beeld, de bovenkant valt weg
+    if (short > 1) top += short;
+    window.scrollTo(Math.max(0, m.left - 2), Math.max(0, top));
     return m;
   }
 
@@ -396,13 +403,13 @@
     if (!st) {
       st = document.createElement('style');
       st.id = '__sdrcrop';
-      st.textContent = 'html,body{overflow:hidden !important;background:#000 !important}';
+      st.textContent = 'html{overflow:hidden !important}body{overflow:visible !important}html,body{background:#000 !important}';
       (document.head || document.documentElement).appendChild(st);
     }
     var m = applyCrop();
     if (!cropTimer) cropTimer = setInterval(applyCrop, 1500);
     if (!m) return 'wait';
-    var h = Math.max(20, m.bottom - m.top + 6 + extraTop + extraBottom);
+    var h = bandHeight(m);
     return Math.round(h) + '|' + window.innerHeight + '|' +
            Math.round(m.right - m.left) + '|' + window.innerWidth;
   };

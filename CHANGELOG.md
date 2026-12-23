@@ -3,6 +3,14 @@
 Zet bovenaan een blok `## <versie>` voor elke nieuwe versie. De tekst onder dat kopje komt
 automatisch op de downloadpagina en in de updatemelding van het programma.
 
+## 1.0.1.19
+- De waterval vult nu altijd de hele breedte. De frequentieschaal is daardoor ook rechts helemaal te zien, ook op een groot scherm of na het vergroten van het venster.
+- Meer ruimte voor het DX-cluster: de HF-condities zijn compacter, en het vak is lager bij **Condities**, **Frequentie** en **Notch** dan bij **Opties**.
+
+### English
+- The waterfall now always fills the full width. The frequency scale is therefore fully visible on the right as well, also on a large screen or after enlarging the window.
+- More room for the DX cluster: the HF conditions are more compact, and the area is lower for **Conditions**, **Frequency** and **Notch** than for **Options**.
+
 ## 1.0.1.18
 - De tabbladen **Condities**, **Frequentie**, **Opties** en **Notch** staan nu rechts, onder de geheugenknoppen. Daar is veel meer ruimte: de instellingen staan in kolommen naast elkaar. Sleep de lijn boven het DX-cluster om het vak groter of kleiner te maken; het programma onthoudt de hoogte.
 - Het venster bij het opstarten heeft een nieuwe tekst: het programma start standaard met SDR Twente, en je kunt ook andere SDR-ontvangers toevoegen. Ben je tevreden, dan kun je via [www.sdrtemplate.nl](https://www.sdrtemplate.nl) een donatie doen.
