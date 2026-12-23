@@ -53,6 +53,16 @@
     'Zet de ontvanger op USB of LSB en stem af op een RTTY-signaal (twee tonen naast elkaar). De decoder zoekt zelf de tonen en de polariteit; kies alleen de juiste snelheid en shift.':
       'Set the receiver to USB or LSB and tune to an RTTY signal (two tones side by side). The decoder finds the tones and the polarity by itself; just choose the right speed and shift.',
     'polariteit: omgekeerd': 'polarity: reversed', 'polariteit: normaal': 'polarity: normal',
+    // packetradio
+    'Packetradio': 'Packet radio', 'Packetradio op HF': 'Packet radio on HF', 'Pakketten': 'Packets', 'Van': 'From', 'Naar': 'To', 'Soort': 'Type',
+    'Laatste pakket': 'Last packet', 'Luistert naar pakketten...': 'Listening for packets...',
+    'De decoder luistert naar alle tonen in het gele gebied': 'The decoder listens to all tones in the yellow area',
+    'alleen berichten met tekst': 'only messages with text', 'Verbergt de pakketten die alleen de verbinding regelen': 'Hides the packets that only manage the connection',
+    'BBS en node IW2OHX (vooral 22-08 UTC)': 'BBS and node IW2OHX (mainly 22-08 UTC)', 'BBS en node IW2OHX (vooral 08-17 UTC)': 'BBS and node IW2OHX (mainly 08-17 UTC)',
+    'APRS op 30 meter: bakens met positie en korte berichten': 'APRS on 30 metres: beacons with position and short messages',
+    'BBS-stations onderling': 'BBS stations among themselves', 'Network 105: gesprekken, bakens en mailboxen': 'Network 105: chats, beacons and mailboxes',
+    "Decodeert gewone packetradio (AX.25, 300 baud). Je hoort korte, ratelende salvo's; elk goed ontvangen pakket komt in de lijst. Precies afstemmen hoeft niet en USB of LSB maakt niet uit. Robust Packet en IL2P worden niet gedecodeerd.":
+      'Decodes ordinary packet radio (AX.25, 300 baud). You hear short, rattling bursts; every correctly received packet appears in the list. Exact tuning is not needed and USB or LSB makes no difference. Robust Packet and IL2P are not decoded.',
     // SSTV
     'SSTV-ontvangst': 'SSTV reception', 'Wachten op SSTV-signaal (VIS)...': 'Waiting for SSTV signal (VIS)...', 'Mode voor handmatig starten': 'Mode for starting manually',
     'Automatisch (VIS)': 'Automatic (VIS)', 'Start nu met de gekozen mode (als de VIS-code gemist is)': 'Start now with the chosen mode (if the VIS code was missed)',

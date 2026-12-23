@@ -155,6 +155,8 @@ try {
     [IO.File]::WriteAllText((Join-Path $Dest 'cw.html'), $CwHtml, (New-Object Text.UTF8Encoding($false)))
     [IO.File]::WriteAllText((Join-Path $Dest 'rtty.js'), $RttyJs, (New-Object Text.UTF8Encoding($false)))
     [IO.File]::WriteAllText((Join-Path $Dest 'rtty.html'), $RttyHtml, (New-Object Text.UTF8Encoding($false)))
+    [IO.File]::WriteAllText((Join-Path $Dest 'packet.js'), $PacketJs, (New-Object Text.UTF8Encoding($false)))
+    [IO.File]::WriteAllText((Join-Path $Dest 'packet.html'), $PacketHtml, (New-Object Text.UTF8Encoding($false)))
     [IO.File]::WriteAllText((Join-Path $Dest 'fax.js'), $FaxJs, (New-Object Text.UTF8Encoding($false)))
     [IO.File]::WriteAllText((Join-Path $Dest 'fax.html'), $FaxHtml, (New-Object Text.UTF8Encoding($false)))
     [IO.File]::WriteAllText((Join-Path $Dest 'usb-sdr.html'), $UsbHtml, (New-Object Text.UTF8Encoding($false)))

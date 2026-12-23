@@ -38,12 +38,13 @@
   }
 
   // Audiostromen naar de hulpvensters van het programma:
-  //   sstv: ~16 kHz, ft8: ~12 kHz, cw: ~8 kHz, fax: ~12 kHz (mono)  ("<tag>:<samplefrequentie>:<base64 Int16>")
+  //   sstv: ~16 kHz, ft8: ~12 kHz, cw/rtty/packet: ~8 kHz, fax: ~12 kHz (mono)  ("<tag>:<samplefrequentie>:<base64 Int16>")
   var feeds = {
     sstv: { on: false, target: 16000, fac: 0, rate: 0, acc: 0, cnt: 0, buf: new Int16Array(1600), n: 0 },
     ft8:  { on: false, target: 12000, fac: 0, rate: 0, acc: 0, cnt: 0, buf: new Int16Array(1600), n: 0 },
     cw:   { on: false, target: 8000,  fac: 0, rate: 0, acc: 0, cnt: 0, buf: new Int16Array(1600), n: 0 },
     rtty: { on: false, target: 8000,  fac: 0, rate: 0, acc: 0, cnt: 0, buf: new Int16Array(1600), n: 0 },
+    packet: { on: false, target: 8000, fac: 0, rate: 0, acc: 0, cnt: 0, buf: new Int16Array(1600), n: 0 },
     fax:  { on: false, target: 12000, fac: 0, rate: 0, acc: 0, cnt: 0, buf: new Int16Array(1600), n: 0 }
   };
 

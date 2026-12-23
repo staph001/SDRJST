@@ -43,6 +43,7 @@ parts = [
     ('FtxJs', 'ftx.js'), ('Ft8Html', 'ft8.html'),
     ('CwJs', 'cw.js'), ('CwHtml', 'cw.html'),
     ('RttyJs', 'rtty.js'), ('RttyHtml', 'rtty.html'),
+    ('PacketJs', 'packet.js'), ('PacketHtml', 'packet.html'),
     ('FaxJs', 'fax.js'), ('FaxHtml', 'fax.html'),
     ('UsbHtml', 'usb-sdr.html'),
 ]

@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Packetradio</title>
+<script>
+  window.onerror = function (msg, src, line, col) {
+    try { window.chrome.webview.postMessage('jserror:' + msg + ' (' + String(src || '').split('/').pop() + ' regel ' + line + ')'); } catch (e) { }
+  };
+</script>
+<style>
+  :root { --bg:#1c1f26; --panel:#282d38; --text:#dcdcdc; --dim:#8c92a0; --accent:#1e6ec8; --title:#96beff; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:13px "Segoe UI", sans-serif; }
+  body { display:flex; flex-direction:column; }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:7px 10px; background:var(--panel); }
+  .bar + .bar { border-top:1px solid #1c1f26; }
+  .bar h1 { font-size:15px; margin:0 8px 0 0; color:var(--title); }
+  button { font:inherit; color:#fff; background:#373c48; border:1px solid #50566a; border-radius:3px; padding:4px 10px; cursor:pointer; }
+  button:hover { background:#454b59; }
+  button.tune { padding:3px 7px; font-size:12px; }
+  label { display:flex; align-items:center; gap:4px; cursor:pointer; }
+  .dim { color:var(--dim); }
+  #spec { display:block; width:100%; height:100px; background:#000; }
+  #tblwrap { flex:1; overflow-y:auto; min-height:0; }
+  table { border-collapse:collapse; width:100%; font:13px Consolas, monospace; }
+  th { position:sticky; top:0; background:var(--panel); color:var(--title); text-align:left; padding:4px 8px; font-weight:600; }
+  td { padding:3px 8px; white-space:nowrap; vertical-align:top; }
+  td.num, th.num { text-align:right; }
+  td.from { color:#ffd84a; }
+  td.msg { white-space:pre-wrap; word-break:break-word; width:60%; color:#7dff9a; }
+  tr.d:hover { background:#2c3545; cursor:pointer; }
+  tr.ctl td { color:#7f8798; }
+  body.txt tr.ctl { display:none; }
+  .foot { padding:5px 10px; background:var(--panel); color:var(--dim); font-size:12px; }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <h1>Packetradio op HF</h1>
+    <span id="status">Wachten op geluid van de ontvanger...</span>
+    <span style="flex:1"></span>
+    <span class="dim">Pakketten</span><span id="cnt">0</span>
+    <span class="dim">Stations</span><span id="cst">0</span>
+  </div>
+  <div class="bar" id="tunebar"><span class="dim">Afstemmen</span></div>
+  <canvas id="spec" width="1100" height="100" title="De decoder luistert naar alle tonen in het gele gebied"></canvas>
+  <div class="bar">
+    <button id="bClear">Lijst wissen</button>
+    <button id="bSave">Opslaan als tekst...</button>
+    <label title="Verbergt de pakketten die alleen de verbinding regelen"><input type="checkbox" id="onlyTxt"> alleen berichten met tekst</label>
+    <span style="flex:1"></span>
+    <span class="dim">Dubbelklik op een regel om het station in het logboek te zetten.</span>
+  </div>
+  <div id="tblwrap">
+    <table><thead><tr><th>UTC</th><th class="num">Hz</th><th>Van</th><th>Naar</th><th>Soort</th><th>Bericht</th></tr></thead><tbody id="tb"></tbody></table>
+  </div>
+  <div class="foot">Decodeert gewone packetradio (AX.25, 300 baud). Je hoort korte, ratelende salvo's; elk goed ontvangen pakket komt in de lijst. Precies afstemmen hoeft niet en USB of LSB maakt niet uit. Robust Packet en IL2P worden niet gedecodeerd.</div>
+
+<script src="lang.js"></script>
+<script src="packet.js"></script>
+<script>
+(function () {
+  'use strict';
+  var dec = new PacketDecoder(), host = window.chrome && window.chrome.webview;
+  var tb = $('tb'), allLines = [], count = 0, stations = {}, marks = [], started = false, LO = 200, HI = 2900;
+  function $(id) { return document.getElementById(id); }
+  function post(m) { if (host) host.postMessage(m); }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+
+  // kiesfrequentie, mode, band, uitleg
+  [[3591.1, 'usb', '80m', 'BBS en node IW2OHX (vooral 22-08 UTC)'],
+   [10147.6, 'usb', '30m APRS', 'APRS op 30 meter: bakens met positie en korte berichten'],
+   [14098, 'lsb', '20m', 'BBS-stations onderling'],
+   [14102.3, 'usb', '20m', 'BBS en node IW2OHX (vooral 08-17 UTC)'],
+   [14105, 'lsb', '20m Net 105', 'Network 105: gesprekken, bakens en mailboxen']].forEach(function (f) {
+    var b = document.createElement('button'), k = String(f[0]); b.className = 'tune';
+    b.textContent = f[2] + ' ' + (sdrEnglish ? k : k.replace('.', ',')) + ' ' + f[1].toUpperCase();
+    b.title = sdrT(f[3]);
+    b.onclick = function () { post('tune:' + f[0] + ':' + f[1]); };
+    $('tunebar').appendChild(b);
+  });
+
+  function cell(tr, text, cls) { var td = document.createElement('td'); td.textContent = text; if (cls) td.className = cls; tr.appendChild(td); }
+
+  dec.onPacket = function (p) {
+    var d = new Date(), t = pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':' + pad(d.getUTCSeconds());
+    // regeleinden netjes, overige stuurtekens als punt
+    var text = p.text.replace(/\r\n?/g, '\n').replace(/\n+$/, '').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, '.');
+    var to = p.to + (p.via.length ? ' via ' + p.via.join(',') : ''), hz = Math.round(p.freq / 10) * 10;
+    var tr = document.createElement('tr');
+    tr.className = text ? 'd' : 'd ctl';
+    cell(tr, t); cell(tr, hz, 'num'); cell(tr, p.from, 'from'); cell(tr, to); cell(tr, p.type); cell(tr, text, 'msg');
+    tr.ondblclick = function () {
+      post('log:' + hz + '|PACKET|' + p.call + '||Packet: ' + (text || p.type + ' > ' + p.to).replace(/\s+/g, ' ').slice(0, 200));
+    };
+    tb.insertBefore(tr, tb.firstChild);
+    while (tb.rows.length > 600) tb.deleteRow(tb.rows.length - 1);
+    allLines.push(d.toISOString().slice(0, 10) + ' ' + t + '  ' + p.from + '>' + to + ' <' + p.type + '> ' + text.replace(/\n/g, '\r\n    '));
+    if (allLines.length > 5000) allLines.shift();
+    stations[p.from] = 1;
+    $('cnt').textContent = ++count; $('cst').textContent = Object.keys(stations).length;
+    $('status').textContent = sdrT('Laatste pakket') + ': ' + p.from + ' ' + t + ' UTC';
+    marks.push({ f: p.freq, s: p.from, t: Date.now() });
+  };
+
+  $('onlyTxt').onchange = function () { document.body.className = this.checked ? 'txt' : ''; };
+  $('bClear').onclick = function () { tb.innerHTML = ''; allLines = []; count = 0; stations = {}; marks = []; $('cnt').textContent = $('cst').textContent = '0'; };
+  $('bSave').onclick = function () {
+    var d = new Date();
+    post('savetext:Packet_' + d.getUTCFullYear() + pad(d.getUTCMonth() + 1) + pad(d.getUTCDate()) + '_' + pad(d.getUTCHours()) + pad(d.getUTCMinutes()) + 'UTC|' + allLines.join('\r\n'));
+  };
+
+  var spec = $('spec'), sctx = spec.getContext('2d');
+  function fx(f) { return (f - LO) / (HI - LO) * spec.width; }
+  function drawSpec() {
+    var W = spec.width, H = spec.height, i;
+    sctx.fillStyle = '#000'; sctx.fillRect(0, 0, W, H);
+    sctx.fillStyle = 'rgba(255,216,74,.10)'; sctx.fillRect(fx(400), 0, fx(2600) - fx(400), H - 12);
+    sctx.fillStyle = '#777'; sctx.font = '10px Segoe UI';
+    for (var f = 500; f < HI; f += 250) { var x = fx(f); sctx.fillRect(x, H - 10, 1, 10); sctx.fillText(f, x + 2, H - 2); }
+    var sp = dec.spectrum;
+    if (sp) {
+      var binHz = dec.fs / dec.FN, a = Math.ceil(LO / binHz), b = Math.min(sp.length, Math.floor(HI / binHz)), vals = [];
+      for (i = a; i < b; i++) vals.push(sp[i]);
+      var s = vals.slice().sort(function (p, q) { return p - q; }), floor = s[s.length >> 1], top = Math.max(floor + 25, s[s.length - 1]);
+      sctx.strokeStyle = '#50ff78'; sctx.beginPath();
+      for (i = 0; i < vals.length; i++) {
+        var y = Math.min(H - 12, H - 12 - (vals[i] - floor) / (top - floor) * (H - 20));
+        if (i) sctx.lineTo(fx((a + i) * binHz), y); else sctx.moveTo(fx(a * binHz), y);
+      }
+      sctx.stroke();
+    }
+    // net gehoorde stations 8 s lang aanwijzen
+    var now = Date.now();
+    marks = marks.filter(function (m) { return now - m.t < 8000; });
+    sctx.font = '12px Consolas';
+    marks.forEach(function (m, n) {
+      sctx.fillStyle = 'rgba(255,216,74,.3)'; sctx.fillRect(fx(m.f - 100), 0, fx(m.f + 100) - fx(m.f - 100), H - 12);
+      sctx.fillStyle = '#ffd84a'; sctx.fillText(m.s, fx(m.f + 100) + 4, 12 + (n % 5) * 14);
+    });
+  }
+  setInterval(drawSpec, 100);
+
+  if (host) host.addEventListener('message', function (ev) {
+    var m = ev.data;
+    if (typeof m !== 'string') return;
+    if (m.indexOf('packet:') === 0) {
+      var p = m.indexOf(':', 7), fs = +m.substring(7, p), bin = atob(m.substring(p + 1));
+      var n = bin.length >> 1, x = new Float32Array(n);
+      for (var i = 0; i < n; i++) { var v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8); if (v > 32767) v -= 65536; x[i] = v / 32768; }
+      if (!started) { started = true; $('status').textContent = sdrT('Luistert naar pakketten...'); }
+      dec.process(x, fs);
+    } else if (m.indexOf('info:') === 0) {
+      $('status').textContent = m.substring(5);
+    }
+  });
+})();
+</script>
+</body>
+</html>

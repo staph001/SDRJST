@@ -1539,7 +1539,7 @@ namespace SdrTwente
             Lang.T("- Met de schuif \"Squelch\" stel je in vanaf welke signaalsterkte je geluid hoort: helemaal links is uit, daarna S1 t/m S9 en S9+10 t/m S9+40.", "- With the \"Squelch\" slider you set the signal strength from which you hear sound: far left is off, then S1 to S9 and S9+10 to S9+40."),
             Lang.T("- Blijft het signaal op de S-meter onder de gekozen stand, dan wordt het stil. Het vakje naast de schuif is groen als het geluid open is en grijs als het dicht is.", "- If the signal on the S-meter stays below the chosen level, the sound is muted. The box next to the slider is green when the sound is open and grey when it is closed."),
             Lang.T("- Tip: zet de schuif net boven de naald bij alleen ruis. Dan gaat het geluid open zodra er een station doorkomt.", "- Tip: set the slider just above the needle when there is only noise. The sound then opens as soon as a station comes through."),
-            Lang.T("- De decoders (SSTV, FT8, CW, RTTY, weerfax) krijgen altijd het onbewerkte geluid. Een opname neemt op wat je hoort.", "- The decoders (SSTV, FT8, CW, RTTY, weather fax) always receive the unprocessed sound. A recording captures what you hear."),
+            Lang.T("- De decoders (SSTV, FT8, CW, RTTY, packet, weerfax) krijgen altijd het onbewerkte geluid. Een opname neemt op wat je hoort.", "- The decoders (SSTV, FT8, CW, RTTY, packet, weather fax) always receive the unprocessed sound. A recording captures what you hear."),
             Lang.T("- Kan het programma bij een andere ontvanger geen S-meter lezen, dan wordt de squelch van de WebSDR zelf gebruikt (alleen aan/uit). Het vakje is dan blauw.", "- If the program cannot read an S-meter on another receiver, the WebSDR's own squelch is used (on/off only). The box is then blue."),
             "",
             Lang.T("# Opnemen (MP3)", "# Recording (MP3)"),
@@ -1610,6 +1610,14 @@ namespace SdrTwente
             Lang.T("- Zijn er meerdere signalen? Klik in het spectrum midden tussen de twee tonen van het signaal dat je wilt volgen (automatisch afstemmen gaat dan uit).", "- Several signals at once? Click in the spectrum midway between the two tones of the signal you want to follow (automatic tuning is then switched off)."),
             Lang.T("- Met het squelch-schuifje voorkom je tekens uit de ruis. Met Opslaan als tekst bewaar je de ontvangen tekst (standaardmap: Documenten\\SDR Twente RTTY).", "- The squelch slider prevents characters from noise. With Save as text you save the received text (default folder: Documents\\SDR Twente RTTY)."),
             "",
+            Lang.T("# Packetradio op HF", "# Packet radio on HF"),
+            Lang.T("- Klik op Packetradio (of F9): er opent een venster dat packetradio (AX.25, 300 baud) meeleest: bakens, mailboxen (BBS) en APRS.", "- Click Packet radio (or F9): a window opens that reads packet radio (AX.25, 300 baud): beacons, mailboxes (BBS) and APRS."),
+            Lang.T("- Met de knoppen in het venster stem je af op bekende packetfrequenties op 80, 30 en 20 meter. Packet klinkt als korte, ratelende salvo's; het kan minuten stil zijn.", "- The buttons in the window tune to known packet frequencies on 80, 30 and 20 metres. Packet sounds like short, rattling bursts; it can be silent for minutes."),
+            Lang.T("- Precies afstemmen hoeft niet: de decoder luistert naar alle tonen tussen 400 en 2600 Hz tegelijk. USB of LSB maakt ook niet uit.", "- Exact tuning is not needed: the decoder listens to all tones between 400 and 2600 Hz at once. USB or LSB makes no difference either."),
+            Lang.T("- Alleen pakketten zonder fouten komen in de lijst. Dubbelklik op een regel om het station te loggen.", "- Only packets without errors appear in the list. Double-click a line to log the station."),
+            Lang.T("- Robust Packet en IL2P zijn andere soorten packet; die worden niet gedecodeerd.", "- Robust Packet and IL2P are other kinds of packet; they are not decoded."),
+            Lang.T("- Met Opslaan als tekst bewaar je de lijst (standaardmap: Documenten\\SDR Twente Packet).", "- With Save as text you save the list (default folder: Documents\\SDR Twente Packet)."),
+            "",
             Lang.T("# Weerfax (weerkaarten)", "# Weather fax (weather charts)"),
             Lang.T("- Klik op Weerfax (of F7): er opent een venster dat weerkaarten (HF-FAX) ontvangt.", "- Click Weather fax (or F7): a window opens that receives weather charts (HF-FAX)."),
             Lang.T("- Met de knoppen stem je af op de weerfax-zenders van DWD Pinneberg (3855, 7880, 13882,5 kHz) en Northwood (2618,5, 4610, 8040, 11086,5 kHz). Het programma stemt automatisch 1,9 kHz lager af in USB.", "- The buttons tune to the weather fax transmitters of DWD Pinneberg (3855, 7880, 13882.5 kHz) and Northwood (2618.5, 4610, 8040, 11086.5 kHz). The program automatically tunes 1.9 kHz lower in USB."),
@@ -1670,6 +1678,7 @@ namespace SdrTwente
             Lang.T("- F6  CW-decoder openen", "- F6  Open CW decoder"),
             Lang.T("- F7  Weerfax openen", "- F7  Open weather fax"),
             Lang.T("- F8  RTTY-decoder openen", "- F8  Open RTTY decoder"),
+            Lang.T("- F9  Packetradio openen", "- F9  Open packet radio"),
             Lang.T("- Ctrl+S  Opslaan in geheugen (SAVE),  Esc  SAVE annuleren", "- Ctrl+S  Store in memory (SAVE),  Esc  cancel SAVE"),
             Lang.T("- Pijltjes / PageUp / PageDown  afstemmen (als de draaiknop geselecteerd is)", "- Arrow keys / PageUp / PageDown  tune (when the tuning knob is selected)"),
             "",
@@ -2156,6 +2165,10 @@ namespace SdrTwente
         {
             get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "SDR Twente RTTY"); }
         }
+        public static string PacketDir
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "SDR Twente Packet"); }
+        }
         public static string FaxDir
         {
             get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "SDR Twente Weerfax"); }
@@ -2419,7 +2432,7 @@ namespace SdrTwente
                 if (p.Length < 5) return;
                 int hz;
                 int.TryParse(p[0], NumberStyles.Integer, Util.Inv, out hz);
-                decimal khz = _main.CurrentKhz + hz / 1000m;     // USB: kiesfrequentie + audiotoon
+                decimal khz = _main.CurrentKhz + (_main.CurrentMode == "lsb" ? -hz : hz) / 1000m;     // kiesfrequentie + audiotoon (LSB: min)
                 _main.LogStation(this, Math.Round(khz, 2), _main.CurrentMode, p[2], "", p[4], p[3]);
             }
             else if (m == "choosedir")
@@ -3253,6 +3266,7 @@ namespace SdrTwente
         private ToolForm _ft8Form;
         private ToolForm _cwForm;
         private ToolForm _rttyForm;
+        private ToolForm _packetForm;
         private ToolForm _faxForm;
         private DxClusterView _dx;
         private RadioButton[] _modeButtons;
@@ -3477,6 +3491,7 @@ namespace SdrTwente
             if (_ft8Form != null) await RunJsAsync("window.__sdrFeed ? window.__sdrFeed('ft8', true) : 'noscript'");
             if (_cwForm != null) await RunJsAsync("window.__sdrFeed ? window.__sdrFeed('cw', true) : 'noscript'");
             if (_rttyForm != null) await RunJsAsync("window.__sdrFeed ? window.__sdrFeed('rtty', true) : 'noscript'");
+            if (_packetForm != null) await RunJsAsync("window.__sdrFeed ? window.__sdrFeed('packet', true) : 'noscript'");
             if (_faxForm != null) await RunJsAsync("window.__sdrFeed ? window.__sdrFeed('fax', true) : 'noscript'");
         }
 
@@ -3522,6 +3537,28 @@ namespace SdrTwente
             }
             await EnableSstvFeedAsync();
             if (!_receiverOn) SetStatus(Lang.T("RTTY-venster geopend. Zet de ontvanger aan en stem af op een RTTY-signaal (USB of LSB).", "RTTY window opened. Switch the receiver on and tune to an RTTY signal (USB or LSB)."));
+        }
+
+        private async Task OpenPacketAsync()
+        {
+            if (_packetForm == null || _packetForm.IsDisposed)
+            {
+                _packetForm = new ToolForm(this, Icon, Lang.T("Packetradio op HF", "Packet radio on HF"), "packet.html", "WebView2-packet", ToolForm.PacketDir);
+                _packetForm.Size = new Size(1150, 720);
+                _packetForm.FormClosed += async (s, e) =>
+                {
+                    _packetForm = null;
+                    if (_webReady && _pageLoaded) await RunJsAsync("window.__sdrFeed ? window.__sdrFeed('packet', false) : ''");
+                };
+                _packetForm.Show();
+            }
+            else
+            {
+                if (_packetForm.WindowState == FormWindowState.Minimized) _packetForm.WindowState = FormWindowState.Normal;
+                _packetForm.Activate();
+            }
+            await EnableSstvFeedAsync();
+            if (!_receiverOn) SetStatus(Lang.T("Packetvenster geopend. Zet de ontvanger aan en kies in het venster een frequentie.", "Packet window opened. Switch the receiver on and choose a frequency in the window."));
         }
 
         private async Task OpenFaxAsync()
@@ -3623,6 +3660,7 @@ namespace SdrTwente
             else if (e.KeyCode == Keys.F6) { OpenCwAsync(); e.Handled = true; }
             else if (e.KeyCode == Keys.F7) { OpenFaxAsync(); e.Handled = true; }
             else if (e.KeyCode == Keys.F8) { OpenRttyAsync(); e.Handled = true; }
+            else if (e.KeyCode == Keys.F9) { OpenPacketAsync(); e.Handled = true; }
             else if (e.Control && e.KeyCode == Keys.S) { SetStoreMode(!_storeMode); e.Handled = true; }
             else if (e.KeyCode == Keys.Escape && _storeMode) { SetStoreMode(false); e.Handled = true; }
         }
@@ -3918,15 +3956,26 @@ namespace SdrTwente
             var digiRow3 = new FlowLayoutPanel { Width = 290, Height = 34, Margin = new Padding(0, 0, 0, 2) };
             var btnRtty = new Button
             {
-                Text = Lang.T("RTTY-decoder (F8)", "RTTY decoder (F8)"), Width = 290, Height = 30,
+                Text = Lang.T("RTTY-decoder (F8)", "RTTY decoder (F8)"), Width = 143, Height = 30,
                 Font = new Font("Segoe UI", 9f, FontStyle.Bold),
                 BackColor = Color.FromArgb(130, 60, 70), ForeColor = Color.White,
-                FlatStyle = FlatStyle.Flat, Margin = Padding.Empty,
+                FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 0, 4, 0),
             };
             btnRtty.FlatAppearance.BorderSize = 0;
             btnRtty.Click += async (s, e) => await OpenRttyAsync();
             _tips.SetToolTip(btnRtty, Lang.T("Radioteletype (RTTY) omzetten naar tekst: amateurs en weerberichten van DWD", "Convert radioteletype (RTTY) to text: amateurs and DWD weather reports"));
+            var btnPacket = new Button
+            {
+                Text = Lang.T("Packetradio (F9)", "Packet radio (F9)"), Width = 143, Height = 30,
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                BackColor = Color.FromArgb(55, 115, 65), ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat, Margin = Padding.Empty,
+            };
+            btnPacket.FlatAppearance.BorderSize = 0;
+            btnPacket.Click += async (s, e) => await OpenPacketAsync();
+            _tips.SetToolTip(btnPacket, Lang.T("Packetradio op HF (AX.25, 300 baud) meelezen", "Read packet radio on HF (AX.25, 300 baud)"));
             digiRow3.Controls.Add(btnRtty);
+            digiRow3.Controls.Add(btnPacket);
             top.Controls.Add(digiRow3);
             UpdateSquelchLabel();
             UpdateRecButton();
@@ -4124,8 +4173,8 @@ namespace SdrTwente
             oPanel = MakeColumn(oTab);
             oPanel.Controls.Add(new Label
             {
-                Text = Lang.T("Sneltoetsen:\nF1  help\nF2  station loggen\nF3  logboek openen\nF4  SSTV-venster\nF5  FT8/FT4-venster\nF6  CW-decoder\nF7  Weerfax\nF8  RTTY-decoder\nCtrl+S  opslaan in geheugen\nEsc  opslaan annuleren", "Keyboard shortcuts:\nF1  help\nF2  log station\nF3  open logbook\nF4  SSTV window\nF5  FT8/FT4 window\nF6  CW decoder\nF7  weather fax\nF8  RTTY decoder\nCtrl+S  store in memory\nEsc  cancel storing"),
-                Width = 284, Height = 212, ForeColor = Color.Gray, Margin = Padding.Empty,
+                Text = Lang.T("Sneltoetsen:\nF1  help\nF2  station loggen\nF3  logboek openen\nF4  SSTV-venster\nF5  FT8/FT4-venster\nF6  CW-decoder\nF7  Weerfax\nF8  RTTY-decoder\nF9  packetradio\nCtrl+S  opslaan in geheugen\nEsc  opslaan annuleren", "Keyboard shortcuts:\nF1  help\nF2  log station\nF3  open logbook\nF4  SSTV window\nF5  FT8/FT4 window\nF6  CW decoder\nF7  weather fax\nF8  RTTY decoder\nF9  packet radio\nCtrl+S  store in memory\nEsc  cancel storing"),
+                Width = 284, Height = 230, ForeColor = Color.Gray, Margin = Padding.Empty,
             });
             BuildAudioTab(tabAudio);
 
@@ -5005,6 +5054,11 @@ namespace SdrTwente
             if (m.StartsWith("rtty:"))
             {
                 if (_rttyForm != null && !_rttyForm.IsDisposed) _rttyForm.PushAudio(m);
+                return;
+            }
+            if (m.StartsWith("packet:"))
+            {
+                if (_packetForm != null && !_packetForm.IsDisposed) _packetForm.PushAudio(m);
                 return;
             }
             if (m.StartsWith("fax:"))
