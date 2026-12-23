@@ -30,7 +30,7 @@ namespace SdrTwente
     internal static class AppInfo
     {
         public const string Name = "SDR Template Jan Staphorst";
-        public const string Version = "1.0.1.18";
+        public const string Version = "1.0.1.19";
         public const string Website = "https://www.sdrtemplate.nl";
         public static string Title { get { return Name + " " + Version; } }
     }
@@ -1398,7 +1398,7 @@ namespace SdrTwente
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
                      ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Size = new Size(284, 150);
+            Size = new Size(284, 132);
             Cursor = Cursors.Hand;
 
             var menu = new ContextMenuStrip();
@@ -1420,7 +1420,7 @@ namespace SdrTwente
         protected override void OnMouseClick(MouseEventArgs e)
         {
             base.OnMouseClick(e);
-            if (e.Button == MouseButtons.Left && e.Y > Height - 18) OpenSite();
+            if (e.Button == MouseButtons.Left && e.Y < 20) OpenSite();
         }
 
         public async Task RefreshAsync()
@@ -1476,11 +1476,16 @@ namespace SdrTwente
             {
                 int x = 0, y = 2;
                 g.DrawString(Lang.T("HF-condities", "HF conditions"), _fTitle, title, x, y);
-                y += 22;
+                // bron en tijd rechts naast de titel, dat scheelt een regel hoogte
+                float tx = x + g.MeasureString(Lang.T("HF-condities", "HF conditions"), _fTitle).Width + 6;
+                using (var one = new StringFormat(StringFormatFlags.NoWrap) { Trimming = StringTrimming.EllipsisCharacter })
+                    g.DrawString(Lang.T("bron: HamQSL.com", "source: HamQSL.com") + (_updated.Length > 0 ? "  \u00B7  " + _updated : ""),
+                        _fSmall, dim, new RectangleF(tx, y + 3, Math.Max(10, Width - tx), 15), one);
+                y += 20;
                 const int cBand = 76;
                 // cellen groeien mee met de breedte en hoogte van het vlak
                 int cCell = Math.Max(98, (Width - cBand - 8) / 2);
-                int h = Math.Max(23, Math.Min(32, (Height - 60) / 4));
+                const int h = 23;
                 g.DrawString("Band", _fLabel, dim, x, y);
                 g.DrawString(Lang.T("Dag", "Day"), _fLabel, dim, x + cBand, y);
                 g.DrawString(Lang.T("Nacht", "Night"), _fLabel, dim, x + cBand + cCell + 6, y);
@@ -1507,7 +1512,6 @@ namespace SdrTwente
                     }
                     sf.Dispose();
                 }
-                g.DrawString(Lang.T("bron: HamQSL.com", "source: HamQSL.com") + (_updated.Length > 0 ? "  \u00B7  " + _updated : ""), _fSmall, dim, x, Height - 15);
             }
         }
     }
@@ -3225,7 +3229,8 @@ namespace SdrTwente
         private Panel _memStrip;
         private TabControl _tabs;           // Condities, Frequentie, Opties, Notch
         private SplitContainer _lowSplit;   // onder de geheugentoetsen: tabbladen boven, DX-cluster onder
-        private int _tabsHeight;            // door de gebruiker gesleepte hoogte van de tabbladen (0 = automatisch)
+        private int _tabsHeight;            // door de gebruiker gesleepte hoogte bij Opties (0 = automatisch)
+        private int _tabsHeightSmall;       // idem bij Condities, Frequentie en Notch
         private bool _tabsDragging;
         private bool _sqLoading;
         private Timer _cropTimer;
@@ -3988,8 +3993,7 @@ namespace SdrTwente
             memPanel.Controls.Add(_hf);
             memPanel.Resize += (s, e) =>
             {
-                _hf.Size = new Size(Math.Max(284, Math.Min(620, memPanel.ClientSize.Width - 24)),
-                                    Math.Max(152, Math.Min(188, memPanel.ClientSize.Height - 20)));
+                _hf.Size = new Size(Math.Max(284, Math.Min(460, memPanel.ClientSize.Width - 24)), 132);
             };
             tabMem.Controls.Add(memPanel);
 
@@ -4014,7 +4018,7 @@ namespace SdrTwente
             fPanel.Controls.Add(freqRow);
 
             fPanel.Controls.Add(MakeHeader(Lang.T("Snelle stappen", "Quick steps")));
-            var stepRow = new FlowLayoutPanel { Width = 290, Height = 34, Margin = new Padding(0, 0, 0, 8) };
+            var stepRow = new FlowLayoutPanel { Width = 290, Height = 34, Margin = Padding.Empty };
             foreach (var st in new[] { -10m, -1m, -0.1m, 0.1m, 1m, 10m })
                 stepRow.Controls.Add(MakeStepButton(st));
             fPanel.Controls.Add(stepRow);
@@ -4222,9 +4226,14 @@ namespace SdrTwente
             _lowSplit.SplitterMoving += (s, e) => { _tabsDragging = true; };
             _lowSplit.SplitterMoved += (s, e) =>
             {
-                if (_tabsDragging) _tabsHeight = _lowSplit.SplitterDistance;
+                if (_tabsDragging)
+                {
+                    if (OptionsTabOpen) _tabsHeight = _lowSplit.SplitterDistance;
+                    else _tabsHeightSmall = _lowSplit.SplitterDistance;
+                }
                 _tabsDragging = false;
             };
+            _tabs.SelectedIndexChanged += (s, e) => FitTabs();
             BuildMemoryStrip();
             _rightSplit.Panel2.Controls.Add(_lowSplit);
             _rightSplit.Panel2.Controls.Add(_memStrip);
@@ -4232,7 +4241,8 @@ namespace SdrTwente
             PlaceTabs();
         }
 
-        private const int TabsHeight = 292, TabsMin = 120, DxMin = 110;
+        private const int TabsHeight = 292, TabsHeightSmall = 190, TabsMin = 120, DxMin = 110;
+        private bool OptionsTabOpen { get { return _tabs.SelectedIndex == 2; } }
 
         // De tabbladen staan onder de geheugentoetsen. Is het rechterdeel verborgen,
         // dan komen ze links onder de knoppen, zodat de opties bereikbaar blijven.
@@ -4246,12 +4256,13 @@ namespace SdrTwente
         }
 
         // Hoogte van de tabbladen: wat de gebruiker heeft gesleept, anders ruim genoeg voor
-        // alle opties. Het DX-cluster houdt altijd een stuk over.
+        // alle opties. De andere tabbladen zijn lager, zodat er meer DX-cluster te zien is.
         private void FitTabs()
         {
             int room = _lowSplit.Height - _lowSplit.SplitterWidth;
             if (room < TabsMin + DxMin) return;
-            int want = _tabsHeight > 0 ? _tabsHeight : Math.Min(TabsHeight, room * 62 / 100);
+            int dragged = OptionsTabOpen ? _tabsHeight : _tabsHeightSmall;
+            int want = dragged > 0 ? dragged : Math.Min(OptionsTabOpen ? TabsHeight : TabsHeightSmall, room * 62 / 100);
             want = Math.Max(TabsMin, Math.Min(room - DxMin, want));
             if (want == _lowSplit.SplitterDistance) return;
             try { _lowSplit.SplitterDistance = want; } catch (Exception) { }
@@ -4730,7 +4741,7 @@ namespace SdrTwente
             p.Controls.Add(new Label
             {
                 Text = Lang.T("Het programma zoekt zelf een storende, constante fluittoon en filtert die weg. Is de toon verdwenen, dan gaat het filter na een paar seconden vanzelf uit.\n\nDe decoders (SSTV, FT8, CW, weerfax) krijgen altijd het onbewerkte geluid.", "The program looks for an annoying, constant whistle by itself and filters it out. When the tone is gone, the filter switches itself off after a few seconds.\n\nThe decoders (SSTV, FT8, CW, weather fax) always receive the unprocessed sound."),
-                Width = 284, Height = 140, ForeColor = Color.Silver, Font = new Font("Segoe UI", 8.5f), Margin = new Padding(0, 6, 0, 0),
+                Width = 284, Height = 118, ForeColor = Color.Silver, Font = new Font("Segoe UI", 8.5f), Margin = new Padding(0, 6, 0, 0),
             });
             UpdateAudioLabels();
         }
@@ -4817,10 +4828,11 @@ namespace SdrTwente
             if (zoom <= 0) zoom = 1.0;
             double scale = _web.Height / (innerH * zoom);   // schermpixels per CSS-pixel bij zoom 1
             if (scale <= 0) return;
-            double wantH = _web.Height / (bandH * scale);
-            double wantW = _web.Width / ((bandW + 4) * scale);
-            double want = Math.Max(0.3, Math.Min(1.6, Math.Min(wantH, wantW)));
-            if (Math.Abs(want - zoom) > 0.03)
+            // Alleen de breedte bepaalt de zoom, zodat de schaal altijd van links tot rechts in beeld is.
+            // De hoogte volgt daarna (FitWaterfallPanel); is het vlak te laag, dan houdt het
+            // hulpscript de schaal in beeld en valt de bovenkant van de waterval weg.
+            double want = Math.Max(0.3, Math.Min(4.0, _web.Width / ((bandW + 4) * scale)));
+            if (Math.Abs(want - zoom) > 0.004)
             {
                 try { _web.ZoomFactor = want; } catch (Exception) { }
                 await Task.Delay(600);
@@ -5880,6 +5892,7 @@ namespace SdrTwente
                     }
                     int th;
                     if (parts.Length >= 10 && int.TryParse(parts[9], out th) && th >= TabsMin) _tabsHeight = th;
+                    if (parts.Length >= 11 && int.TryParse(parts[10], out th) && th >= TabsMin) _tabsHeightSmall = th;
                 }
             }
             catch (Exception) { }
@@ -5892,7 +5905,7 @@ namespace SdrTwente
             {
                 Directory.CreateDirectory(Util.DataDir);
                 File.WriteAllText(SettingsFile,
-                    FreqString() + ";" + _currentMode + ";" + (_chkMute.Checked ? "1" : "0") + ";" + _cmbStep.SelectedIndex + ";" + (_chkCrop.Checked ? "1" : "0") + ";" + (_squelchLevel > 0 ? "1" : "0") + ";" + (int)_numCropTop.Value + ";" + (int)_numCropBottom.Value + ";" + _squelchLevel + ";" + _tabsHeight);
+                    FreqString() + ";" + _currentMode + ";" + (_chkMute.Checked ? "1" : "0") + ";" + _cmbStep.SelectedIndex + ";" + (_chkCrop.Checked ? "1" : "0") + ";" + (_squelchLevel > 0 ? "1" : "0") + ";" + (int)_numCropTop.Value + ";" + (int)_numCropBottom.Value + ";" + _squelchLevel + ";" + _tabsHeight + ";" + _tabsHeightSmall);
             }
             catch (Exception) { }
         }
