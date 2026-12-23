@@ -7,7 +7,7 @@ Wat het kan:
 - alleen de waterval met de gele afstemmarkering tonen, met daaronder het DX-cluster en de HF-propagatie;
 - squelch, opnemen als MP3 en fluittonen automatisch wegfilteren;
 - een logboek met import en export;
-- aparte vensters voor SSTV, FT8/FT4, CW en weerfax.
+- aparte vensters voor SSTV, FT8/FT4, CW, RTTY, packetradio en weerfax.
 
 ## Installeren
 
