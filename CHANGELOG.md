@@ -6,16 +6,12 @@ automatisch op de downloadpagina en in de updatemelding van het programma.
 ## 1.0.1.20
 - Nieuw: **packetradio op HF**. Met de knop **Packetradio (F9)** naast de RTTY-decoder open je een venster dat packetradio (AX.25, 300 baud) meeleest: bakens, mailboxen en APRS. Er zijn knoppen voor bekende frequenties op 80, 30 en 20 meter. Precies afstemmen hoeft niet: het programma luistert naar alle tonen tegelijk. Dubbelklik op een regel om het station te loggen.
 - Log je een station vanuit een decodervenster terwijl de ontvanger op LSB staat, dan klopt de frequentie nu ook.
-
-### English
-- New: **packet radio on HF**. The **Packet radio (F9)** button next to the RTTY decoder opens a window that reads packet radio (AX.25, 300 baud): beacons, mailboxes and APRS. There are buttons for known frequencies on 80, 30 and 20 metres. Exact tuning is not needed: the program listens to all tones at once. Double-click a line to log the station.
-- When you log a station from a decoder window while the receiver is on LSB, the frequency is now correct as well.
-
-## 1.0.1.19
 - De waterval vult nu altijd de hele breedte. De frequentieschaal is daardoor ook rechts helemaal te zien, ook op een groot scherm of na het vergroten van het venster.
 - Meer ruimte voor het DX-cluster: de HF-condities zijn compacter, en het vak is lager bij **Condities**, **Frequentie** en **Notch** dan bij **Opties**.
 
 ### English
+- New: **packet radio on HF**. The **Packet radio (F9)** button next to the RTTY decoder opens a window that reads packet radio (AX.25, 300 baud): beacons, mailboxes and APRS. There are buttons for known frequencies on 80, 30 and 20 metres. Exact tuning is not needed: the program listens to all tones at once. Double-click a line to log the station.
+- When you log a station from a decoder window while the receiver is on LSB, the frequency is now correct as well.
 - The waterfall now always fills the full width. The frequency scale is therefore fully visible on the right as well, also on a large screen or after enlarging the window.
 - More room for the DX cluster: the HF conditions are more compact, and the area is lower for **Conditions**, **Frequency** and **Notch** than for **Options**.
 
