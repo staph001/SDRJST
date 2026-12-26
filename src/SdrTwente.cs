@@ -30,7 +30,7 @@ namespace SdrTwente
     internal static class AppInfo
     {
         public const string Name = "SDR Template Jan Staphorst";
-        public const string Version = "1.0.1.20";
+        public const string Version = "1.0.1.21";
         public const string Website = "https://www.sdrtemplate.nl";
         public static string Title { get { return Name + " " + Version; } }
     }
@@ -1577,6 +1577,8 @@ namespace SdrTwente
             Lang.T("- Klik op een blauwe roepnaam (DX of spotter): er opent een venster met dat station op QRZ.com. Klik je daarna op een andere roepnaam, dan verschijnt die in hetzelfde venster. Bovenin kun je ook zelf een roepnaam intypen.", "- Click a blue callsign (DX or spotter): a window opens with that station on QRZ.com. If you then click another callsign, it appears in the same window. You can also type a callsign yourself at the top."),
             Lang.T("- Log in het QRZ-venster \u00E9\u00E9n keer in bij QRZ.com (een gratis account is genoeg) om meer gegevens te zien; het venster onthoudt je inlog.", "- Log in to QRZ.com once in the QRZ window (a free account is enough) to see more details; the window remembers your login."),
             Lang.T("- Rechtsklik op een spot voor: Afstemmen, Afstemmen en loggen (het logvenster opent dan ingevuld met roepnaam, land en info), DX opzoeken op QRZ.com, of Roepnaam kopi\u00EBren.", "- Right-click a spot for: Tune, Tune and log (the log window then opens with callsign, country and info filled in), Look up DX on QRZ.com, or Copy callsign."),
+            Lang.T("- Rechtsklik op een spot en kies Afstand in km: een venster met een wereldbol toont hoe ver het DX-station of de spotter hemelsbreed van je af is. De eerste keer kies je je plaats of vul je je locator in; wijzigen kan in het tabblad Opties. De plaats blijft op je eigen computer.", "- Right-click a spot and choose Distance in km: a window with a globe shows how far the DX station or the spotter is from you as the crow flies. The first time you choose your place or enter your locator; you can change it in the Options tab. The place stays on your own computer."),
+            Lang.T("- De plaats van een station is een schatting per land of regio; bij grote landen kan dat honderden kilometers schelen.", "- The place of a station is an estimate per country or region; in large countries it can be hundreds of kilometres off."),
             Lang.T("- Het bovenste deel rechts past zich vanzelf aan zodat je alleen de waterval ziet; het DX-cluster krijgt de rest. Sleep je de scheidingslijn zelf, dan blijft die staan tot je het programma opnieuw start.", "- The upper part on the right adjusts itself so that you only see the waterfall; the DX cluster gets the rest. If you drag the divider yourself, it stays there until you restart the program."),
             Lang.T("- Met de keuzelijst bovenaan filter je op band.", "- Use the drop-down list at the top to filter by band."),
             "",
@@ -1698,6 +1700,7 @@ namespace SdrTwente
             Lang.T("- WebSDR: Universiteit Twente (PA3FWM), http://websdr.ewi.utwente.nl:8901/", "- WebSDR: University of Twente (PA3FWM), http://websdr.ewi.utwente.nl:8901/"),
             Lang.T("- HF-condities: HamQSL.com (N0NBH)", "- HF conditions: HamQSL.com (N0NBH)"),
             Lang.T("- DX-cluster: DXSummit.fi", "- DX cluster: DXSummit.fi"),
+            Lang.T("- Wereldkaart: Natural Earth", "- World map: Natural Earth"),
         };
 
         public HelpForm(Icon icon)
@@ -1875,6 +1878,798 @@ namespace SdrTwente
     }
 
     // ======================================================================
+    // Afstand in km: plaats van de gebruiker, rekenwerk en wereldbol
+    // ======================================================================
+    internal static class Geo
+    {
+        private const double Rad = Math.PI / 180.0;
+
+        public static double DistanceKm(double lat1, double lon1, double lat2, double lon2)
+        {
+            double a = Math.Pow(Math.Sin((lat2 - lat1) * Rad / 2), 2) +
+                       Math.Cos(lat1 * Rad) * Math.Cos(lat2 * Rad) * Math.Pow(Math.Sin((lon2 - lon1) * Rad / 2), 2);
+            return 6371.0 * 2 * Math.Asin(Math.Min(1.0, Math.Sqrt(a)));
+        }
+
+        // Richting (graden vanaf het noorden) van punt 1 naar punt 2
+        public static double Bearing(double lat1, double lon1, double lat2, double lon2)
+        {
+            double d = (lon2 - lon1) * Rad;
+            double y = Math.Sin(d) * Math.Cos(lat2 * Rad);
+            double x = Math.Cos(lat1 * Rad) * Math.Sin(lat2 * Rad) - Math.Sin(lat1 * Rad) * Math.Cos(lat2 * Rad) * Math.Cos(d);
+            return (Math.Atan2(y, x) / Rad + 360.0) % 360.0;
+        }
+
+        public static string Compass(double deg)
+        {
+            string[] nl = { "noord", "noordoost", "oost", "zuidoost", "zuid", "zuidwest", "west", "noordwest" };
+            string[] en = { "north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west" };
+            int i = (int)Math.Round(deg / 45.0) % 8;
+            return Lang.T(nl[i], en[i]);
+        }
+
+        // Punt op de kortste weg (grootcirkel) tussen 1 en 2; f loopt van 0 tot 1
+        public static void Between(double lat1, double lon1, double lat2, double lon2, double f, out double lat, out double lon)
+        {
+            double d = DistanceKm(lat1, lon1, lat2, lon2) / 6371.0;
+            if (d < 1e-6 || Math.PI - d < 1e-6) { lat = f < 0.5 ? lat1 : lat2; lon = f < 0.5 ? lon1 : lon2; return; }
+            double a = Math.Sin((1 - f) * d) / Math.Sin(d), b = Math.Sin(f * d) / Math.Sin(d);
+            double x = a * Math.Cos(lat1 * Rad) * Math.Cos(lon1 * Rad) + b * Math.Cos(lat2 * Rad) * Math.Cos(lon2 * Rad);
+            double y = a * Math.Cos(lat1 * Rad) * Math.Sin(lon1 * Rad) + b * Math.Cos(lat2 * Rad) * Math.Sin(lon2 * Rad);
+            double z = a * Math.Sin(lat1 * Rad) + b * Math.Sin(lat2 * Rad);
+            lat = Math.Atan2(z, Math.Sqrt(x * x + y * y)) / Rad;
+            lon = Math.Atan2(y, x) / Rad;
+        }
+
+        // Locator (JO32 of JO32kf) naar het midden van dat vak
+        public static bool ParseLocator(string text, out double lat, out double lon)
+        {
+            lat = 0; lon = 0;
+            string s = (text ?? "").Trim().ToUpperInvariant();
+            if (s.Length != 4 && s.Length != 6) return false;
+            if (s[0] < 'A' || s[0] > 'R' || s[1] < 'A' || s[1] > 'R') return false;
+            if (s[2] < '0' || s[2] > '9' || s[3] < '0' || s[3] > '9') return false;
+            lon = (s[0] - 'A') * 20 - 180 + (s[2] - '0') * 2;
+            lat = (s[1] - 'A') * 10 - 90 + (s[3] - '0');
+            if (s.Length == 4) { lon += 1; lat += 0.5; return true; }
+            if (s[4] < 'A' || s[4] > 'X' || s[5] < 'A' || s[5] > 'X') return false;
+            lon += (s[4] - 'A') / 12.0 + 1 / 24.0;
+            lat += (s[5] - 'A') / 24.0 + 1 / 48.0;
+            return true;
+        }
+
+        public static string ToLocator(double lat, double lon)
+        {
+            double x = Math.Max(0, Math.Min(359.9999, lon + 180)), y = Math.Max(0, Math.Min(179.9999, lat + 90));
+            int a = (int)(x / 20), b = (int)(y / 10);
+            int c = (int)((x - a * 20) / 2), d = (int)(y - b * 10);
+            int e = (int)((x - a * 20 - c * 2) * 12), f = (int)((y - b * 10 - d) * 24);
+            return "" + (char)('A' + a) + (char)('A' + b) + (char)('0' + c) + (char)('0' + d) +
+                   (char)('a' + Math.Min(23, e)) + (char)('a' + Math.Min(23, f));
+        }
+
+        // De plaats van een station is een schatting per land of regio: afronden op 10 km
+        public static string KmText(double km)
+        {
+            if (km < 100) return Lang.T("minder dan 100 km", "less than 100 km");
+            var ci = CultureInfo.GetCultureInfo(Lang.IsEnglish ? "en-GB" : "nl-NL");
+            return Lang.T("ca. ", "approx. ") + (Math.Round(km / 10.0) * 10).ToString("#,0", ci) + " km";
+        }
+    }
+
+    // Plaats van de gebruiker; staat alleen op deze computer, in plaats.txt ("JO22nc;Utrecht").
+    internal static class HomeLocation
+    {
+        private static string SettingFile { get { return Path.Combine(Util.DataDir, "plaats.txt"); } }
+        public static string Locator = "";
+        public static string Place = "";
+        public static double Lat, Lon;
+        public static bool IsSet { get { return Locator.Length > 0; } }
+
+        public static string Text
+        {
+            get
+            {
+                if (!IsSet) return Lang.T("nog niet ingevuld", "not set yet");
+                return Place.Length > 0 ? Place + " (" + Locator + ")" : Locator;
+            }
+        }
+
+        static HomeLocation()
+        {
+            try
+            {
+                if (!File.Exists(SettingFile)) return;
+                string[] p = File.ReadAllText(SettingFile).Trim().Split(new[] { ';' }, 2);
+                Apply(p[0], p.Length > 1 ? p[1] : "");
+            }
+            catch (Exception) { }
+        }
+
+        private static bool Apply(string locator, string place)
+        {
+            double la, lo;
+            if (!Geo.ParseLocator(locator, out la, out lo)) return false;
+            string s = locator.Trim();
+            Locator = s.Substring(0, 4).ToUpperInvariant() + s.Substring(4).ToLowerInvariant();
+            Place = (place ?? "").Trim();
+            Lat = la; Lon = lo;
+            return true;
+        }
+
+        public static bool Set(string locator, string place)
+        {
+            if (!Apply(locator, place)) return false;
+            try { Directory.CreateDirectory(Util.DataDir); File.WriteAllText(SettingFile, Locator + ";" + Place); }
+            catch (Exception) { }
+            return true;
+        }
+    }
+
+    // Venster: waar ben je? (plaats kiezen of locator invullen)
+    public class LocationForm : Form
+    {
+        // naam|breedte|lengte
+        private static readonly string[] Places =
+        {
+            "Alkmaar (NL)|52.63|4.75", "Almere (NL)|52.37|5.22", "Amersfoort (NL)|52.16|5.39", "Amsterdam (NL)|52.37|4.90",
+            "Apeldoorn (NL)|52.21|5.97", "Arnhem (NL)|51.98|5.91", "Assen (NL)|52.99|6.56", "Breda (NL)|51.59|4.78",
+            "Den Bosch (NL)|51.69|5.30", "Den Haag (NL)|52.08|4.31", "Den Helder (NL)|52.96|4.76", "Deventer (NL)|52.25|6.16",
+            "Doetinchem (NL)|51.97|6.29", "Dordrecht (NL)|51.81|4.67", "Drachten (NL)|53.11|6.10", "Eindhoven (NL)|51.44|5.48",
+            "Emmen (NL)|52.79|6.90", "Enschede (NL)|52.22|6.90", "Goes (NL)|51.50|3.89", "Gouda (NL)|52.01|4.71",
+            "Groningen (NL)|53.22|6.57", "Haarlem (NL)|52.38|4.64", "Heerenveen (NL)|52.96|5.92", "Heerlen (NL)|50.89|5.98",
+            "Hengelo (NL)|52.27|6.79", "Hilversum (NL)|52.22|5.18", "Hoogeveen (NL)|52.73|6.48", "Hoorn (NL)|52.64|5.06",
+            "Leeuwarden (NL)|53.20|5.80", "Leiden (NL)|52.16|4.49", "Lelystad (NL)|52.52|5.47", "Maastricht (NL)|50.85|5.69",
+            "Meppel (NL)|52.70|6.19", "Middelburg (NL)|51.50|3.61", "Nijmegen (NL)|51.84|5.86", "Roermond (NL)|51.19|5.99",
+            "Rotterdam (NL)|51.92|4.48", "Sneek (NL)|53.03|5.66", "Terneuzen (NL)|51.34|3.83", "Texel (NL)|53.06|4.80",
+            "Tilburg (NL)|51.56|5.09", "Utrecht (NL)|52.09|5.12", "Venlo (NL)|51.37|6.17", "Zwolle (NL)|52.52|6.09",
+            "Antwerpen (BE)|51.22|4.40", "Brugge (BE)|51.21|3.22", "Brussel / Brussels (BE)|50.85|4.35", "Gent (BE)|51.05|3.72",
+            "Hasselt (BE)|50.93|5.34", "Li\u00E8ge (BE)|50.63|5.57", "Luxembourg (LU)|49.61|6.13",
+            "Berlin (DE)|52.52|13.41", "Bremen (DE)|53.08|8.80", "Dresden (DE)|51.05|13.74", "Frankfurt (DE)|50.11|8.68",
+            "Hamburg (DE)|53.55|9.99", "Hannover (DE)|52.37|9.73", "K\u00F6ln (DE)|50.94|6.96", "Leipzig (DE)|51.34|12.37",
+            "M\u00FCnchen (DE)|48.14|11.58", "M\u00FCnster (DE)|51.96|7.63", "Stuttgart (DE)|48.78|9.18",
+            "Belfast (GB)|54.60|-5.93", "Birmingham (GB)|52.48|-1.90", "Cardiff (GB)|51.48|-3.18", "Edinburgh (GB)|55.95|-3.19",
+            "London (GB)|51.51|-0.13", "Manchester (GB)|53.48|-2.24", "Dublin (IE)|53.35|-6.26",
+            "Bordeaux (FR)|44.84|-0.58", "Lille (FR)|50.63|3.06", "Lyon (FR)|45.76|4.84", "Marseille (FR)|43.30|5.37",
+            "Paris (FR)|48.86|2.35", "Barcelona (ES)|41.39|2.17", "Las Palmas (ES)|28.12|-15.43", "Madrid (ES)|40.42|-3.70",
+            "M\u00E1laga (ES)|36.72|-4.42", "Valencia (ES)|39.47|-0.38", "Lisboa (PT)|38.72|-9.14", "Porto (PT)|41.15|-8.61",
+            "Milano (IT)|45.46|9.19", "Napoli (IT)|40.85|14.27", "Roma (IT)|41.90|12.50", "Bern (CH)|46.95|7.45",
+            "Z\u00FCrich (CH)|47.38|8.54", "Wien (AT)|48.21|16.37", "Innsbruck (AT)|47.27|11.40", "Praha (CZ)|50.08|14.44",
+            "Bratislava (SK)|48.15|17.11", "Budapest (HU)|47.50|19.04", "Ljubljana (SI)|46.06|14.51", "Zagreb (HR)|45.81|15.98",
+            "Beograd (RS)|44.79|20.45", "Sarajevo (BA)|43.86|18.41", "Bucure\u0219ti (RO)|44.43|26.10", "Sofia (BG)|42.70|23.32",
+            "Athens (GR)|37.98|23.73", "Istanbul (TR)|41.01|28.98", "Ankara (TR)|39.93|32.86", "Nicosia (CY)|35.19|33.38",
+            "Valletta (MT)|35.90|14.51", "Warszawa (PL)|52.23|21.01", "Gda\u0144sk (PL)|54.35|18.65", "Krak\u00F3w (PL)|50.06|19.94",
+            "Kyiv (UA)|50.45|30.52", "Moscow (RU)|55.76|37.62", "Vilnius (LT)|54.69|25.28", "Riga (LV)|56.95|24.11",
+            "Tallinn (EE)|59.44|24.75", "Helsinki (FI)|60.17|24.94", "Stockholm (SE)|59.33|18.07", "G\u00F6teborg (SE)|57.71|11.97",
+            "Oslo (NO)|59.91|10.75", "Bergen (NO)|60.39|5.32", "K\u00F8benhavn (DK)|55.68|12.57", "Aarhus (DK)|56.16|10.20",
+            "Reykjav\u00EDk (IS)|64.15|-21.94", "T\u00F3rshavn (FO)|62.01|-6.77",
+            "New York (US)|40.71|-74.01", "Chicago (US)|41.88|-87.63", "Dallas (US)|32.78|-96.80", "Denver (US)|39.74|-104.99",
+            "Los Angeles (US)|34.05|-118.24", "Miami (US)|25.76|-80.19", "Seattle (US)|47.61|-122.33", "Honolulu (US)|21.31|-157.86",
+            "Toronto (CA)|43.65|-79.38", "Vancouver (CA)|49.28|-123.12", "Mexico City (MX)|19.43|-99.13",
+            "Willemstad (CW)|12.11|-68.93", "Oranjestad (AW)|12.52|-70.03", "Kralendijk (BQ)|12.15|-68.27", "Paramaribo (SR)|5.85|-55.20",
+            "Bogot\u00E1 (CO)|4.71|-74.07", "Lima (PE)|-12.05|-77.04", "Santiago (CL)|-33.45|-70.67",
+            "Buenos Aires (AR)|-34.60|-58.38", "S\u00E3o Paulo (BR)|-23.55|-46.63", "Rio de Janeiro (BR)|-22.91|-43.17",
+            "Casablanca (MA)|33.57|-7.59", "Cairo (EG)|30.04|31.24", "Nairobi (KE)|-1.29|36.82", "Lagos (NG)|6.52|3.38",
+            "Cape Town (ZA)|-33.92|18.42", "Johannesburg (ZA)|-26.20|28.05", "Tel Aviv (IL)|32.09|34.78", "Dubai (AE)|25.20|55.27",
+            "Mumbai (IN)|19.08|72.88", "New Delhi (IN)|28.61|77.21", "Bangkok (TH)|13.76|100.50", "Singapore (SG)|1.35|103.82",
+            "Jakarta (ID)|-6.21|106.85", "Manila (PH)|14.60|120.98", "Hong Kong (HK)|22.32|114.17", "Beijing (CN)|39.90|116.41",
+            "Shanghai (CN)|31.23|121.47", "Seoul (KR)|37.57|126.98", "Tokyo (JP)|35.68|139.69", "Osaka (JP)|34.69|135.50",
+            "Perth (AU)|-31.95|115.86", "Melbourne (AU)|-37.81|144.96", "Sydney (AU)|-33.87|151.21", "Brisbane (AU)|-27.47|153.03",
+            "Auckland (NZ)|-36.85|174.76", "Wellington (NZ)|-41.29|174.78",
+        };
+
+        private class PlaceItem
+        {
+            public string Name;
+            public string Locator;
+            public override string ToString() { return Name; }
+        }
+
+        private readonly ComboBox _cmbPlace;
+        private readonly TextBox _txtLoc;
+        private readonly Label _lblMsg;
+        private bool _filling;
+
+        public LocationForm(Icon icon)
+        {
+            Text = Lang.T("Waar ben je? - ", "Where are you? - ") + AppInfo.Name;
+            if (icon != null) Icon = icon;
+            ClientSize = new Size(420, 262);
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
+            StartPosition = FormStartPosition.CenterParent;
+            BackColor = Theme.Bg; ForeColor = Theme.Text;
+            Font = new Font("Segoe UI", 9f);
+
+            Controls.Add(new Label { Left = 16, Top = 12, Width = 390, Height = 38,
+                Text = Lang.T("Kies de plaats waar je bent, of een stad in de buurt. Daarmee rekent het programma de afstand tot een station uit.",
+                              "Choose the place where you are, or a city nearby. The program uses it to work out the distance to a station.") });
+            Controls.Add(new Label { Left = 16, Top = 60, Width = 110, Height = 20, Text = Lang.T("Plaats:", "Place:") });
+            _cmbPlace = new ComboBox { Left = 130, Top = 57, Width = 270, DropDownStyle = ComboBoxStyle.DropDownList, MaxDropDownItems = 20 };
+            var items = new List<PlaceItem>();
+            foreach (string p in Places)
+            {
+                string[] f = p.Split('|');
+                items.Add(new PlaceItem { Name = f[0], Locator = Geo.ToLocator(double.Parse(f[1], Util.Inv), double.Parse(f[2], Util.Inv)) });
+            }
+            // de eigen taalgroep bovenaan: in het Nederlands eerst Nederland en Belgie, daarna de rest
+            Func<PlaceItem, int> rank = x => Lang.IsEnglish ? 0 : (x.Name.EndsWith("(NL)") ? 0 : (x.Name.EndsWith("(BE)") ? 1 : 2));
+            foreach (var it in items.OrderBy(rank).ThenBy(x => x.Name, StringComparer.CurrentCulture)) _cmbPlace.Items.Add(it);
+            Controls.Add(_cmbPlace);
+
+            Controls.Add(new Label { Left = 16, Top = 96, Width = 110, Height = 20, Text = Lang.T("Of je locator:", "Or your locator:") });
+            _txtLoc = new TextBox { Left = 130, Top = 93, Width = 90, MaxLength = 6 };
+            Controls.Add(_txtLoc);
+            Controls.Add(new Label { Left = 228, Top = 96, Width = 180, Height = 20, ForeColor = Theme.Dim, Text = Lang.T("bijv. JO32 of JO32kf", "e.g. JO32 or JO32kf") });
+
+            _lblMsg = new Label { Left = 16, Top = 126, Width = 390, Height = 36, ForeColor = Color.FromArgb(255, 170, 90) };
+            Controls.Add(_lblMsg);
+            Controls.Add(new Label { Left = 16, Top = 166, Width = 390, Height = 36, ForeColor = Theme.Dim,
+                Text = Lang.T("Je plaats blijft op deze computer en wordt nergens naartoe gestuurd. Wijzigen kan altijd in het tabblad Opties.",
+                              "Your place stays on this computer and is not sent anywhere. You can change it at any time in the Options tab.") });
+
+            var ok = Theme.SmallButton(Lang.T("Opslaan", "Save"), 100);
+            ok.SetBounds(192, 218, 100, 28);
+            ok.Click += (s, e) => Save();
+            var cancel = Theme.SmallButton(Lang.T("Annuleren", "Cancel"), 100);
+            cancel.SetBounds(300, 218, 100, 28);
+            cancel.DialogResult = DialogResult.Cancel;
+            Controls.Add(ok); Controls.Add(cancel);
+            AcceptButton = ok; CancelButton = cancel;
+
+            _filling = true;
+            if (HomeLocation.IsSet)
+            {
+                _txtLoc.Text = HomeLocation.Locator;
+                for (int i = 0; i < _cmbPlace.Items.Count; i++)
+                    if (((PlaceItem)_cmbPlace.Items[i]).Name == HomeLocation.Place) _cmbPlace.SelectedIndex = i;
+            }
+            _filling = false;
+            _cmbPlace.SelectedIndexChanged += (s, e) =>
+            {
+                var it = _cmbPlace.SelectedItem as PlaceItem;
+                if (_filling || it == null) return;
+                _filling = true; _txtLoc.Text = it.Locator; _filling = false;
+                _lblMsg.Text = "";
+            };
+            _txtLoc.TextChanged += (s, e) =>
+            {
+                if (_filling) return;
+                _filling = true; _cmbPlace.SelectedIndex = -1; _filling = false;   // zelf een locator getypt
+                _lblMsg.Text = "";
+            };
+        }
+
+        private void Save()
+        {
+            var it = _cmbPlace.SelectedItem as PlaceItem;
+            if (it == null && _txtLoc.Text.Trim().Length == 0)
+            {
+                _lblMsg.Text = Lang.T("Kies eerst een plaats of vul je locator in.", "First choose a place or enter your locator.");
+                return;
+            }
+            if (!HomeLocation.Set(_txtLoc.Text, it != null ? it.Name : ""))
+            {
+                _lblMsg.Text = Lang.T("Dit is geen geldige locator. Een locator heeft 4 of 6 tekens, bijvoorbeeld JO32 of JO32kf.",
+                                      "This is not a valid locator. A locator has 4 or 6 characters, for example JO32 or JO32kf.");
+                _txtLoc.Focus();
+                return;
+            }
+            DialogResult = DialogResult.OK;
+        }
+    }
+
+    // Wereldbol: slepen = draaien, muiswiel = in- en uitzoomen
+    internal class EarthView : Control
+    {
+        private const double Rad = Math.PI / 180.0;
+        private const int TexW = 2048, TexH = 1024;
+        private static byte[] _land;                 // landkaart: 0 = water, 255 = land
+        private static List<PointF[]> _shapes;       // kustlijnen en grenzen (x = lengte, y = breedte)
+        private Bitmap _globe;
+        private bool _dirty = true;
+        private double _lat0 = 30, _lon0 = 5, _zoom = 1;
+        private Point _dragFrom;
+        private double _dragLat, _dragLon;
+        private bool _drag;
+        private bool _hasRoute, _hasRx;
+        private double _lat1, _lon1, _lat2, _lon2, _latR, _lonR;
+        private string _name1 = "", _name2 = "", _nameR = "";
+
+        public EarthView()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            BackColor = Color.FromArgb(14, 16, 22);
+            Cursor = Cursors.SizeAll;
+        }
+
+        public void SetRoute(double lat1, double lon1, string name1, double lat2, double lon2, string name2)
+        {
+            _lat1 = lat1; _lon1 = lon1; _name1 = name1;
+            _lat2 = lat2; _lon2 = lon2; _name2 = name2;
+            _hasRoute = true;
+            ResetView();
+        }
+
+        public void SetReceiver(bool show, double lat, double lon, string name)
+        {
+            _hasRx = show; _latR = lat; _lonR = lon; _nameR = name;
+            Invalidate();
+        }
+
+        // Beide punten in beeld, met het midden van de route voorop
+        public void ResetView()
+        {
+            if (!_hasRoute) return;
+            Geo.Between(_lat1, _lon1, _lat2, _lon2, 0.5, out _lat0, out _lon0);
+            _zoom = 1;
+            _dirty = true;
+            Invalidate();
+        }
+
+        private double Radius { get { return Math.Max(20, Math.Min(Width, Height) / 2.0 - 12) * _zoom; } }
+
+        private static void LoadMap()
+        {
+            if (_land != null) return;
+            var shapes = Decode(WorldMap.Land);
+            var lakes = Decode(WorldMap.Lakes);
+            var tex = new byte[TexW * TexH];
+            using (var bmp = new Bitmap(TexW, TexH, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+            {
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    g.Clear(Color.Black);
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    using (var pen = new Pen(Color.White, 1f))   // dicht de naden tussen buurlanden
+                        foreach (var p in shapes) { var q = ToTexture(p); g.FillPolygon(Brushes.White, q); g.DrawPolygon(pen, q); }
+                    foreach (var p in lakes) g.FillPolygon(Brushes.Black, ToTexture(p));
+                }
+                var data = bmp.LockBits(new Rectangle(0, 0, TexW, TexH), System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                var row = new int[TexW];
+                for (int y = 0; y < TexH; y++)
+                {
+                    Marshal.Copy(new IntPtr(data.Scan0.ToInt64() + (long)y * data.Stride), row, 0, TexW);
+                    for (int x = 0; x < TexW; x++) tex[y * TexW + x] = (byte)(row[x] & 255);
+                }
+                bmp.UnlockBits(data);
+            }
+            shapes.AddRange(lakes);
+            _shapes = shapes;
+            _land = tex;
+        }
+
+        private static PointF[] ToTexture(PointF[] p)
+        {
+            var q = new PointF[p.Length];
+            for (int i = 0; i < p.Length; i++) q[i] = new PointF((p[i].X + 180f) / 360f * TexW, (90f - p[i].Y) / 180f * TexH);
+            return q;
+        }
+
+        // Vormen staan als verschillen in tienden van graden, 5 bits per teken; een punt scheidt de vormen
+        private static List<PointF[]> Decode(string text)
+        {
+            const string abc = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_";
+            var map = new int[128];
+            for (int i = 0; i < abc.Length; i++) map[abc[i]] = i;
+            var list = new List<PointF[]>();
+            foreach (string s in text.Split('.'))
+            {
+                var pts = new List<PointF>();
+                int x = 0, y = 0, n = 0, shift = 0;
+                bool isX = true;
+                foreach (char c in s)
+                {
+                    int d = map[c];
+                    n |= (d & 31) << shift; shift += 5;
+                    if ((d & 32) != 0) continue;
+                    int v = (n & 1) != 0 ? -((n + 1) >> 1) : n >> 1;
+                    n = 0; shift = 0;
+                    if (isX) x += v;
+                    else { y += v; pts.Add(new PointF(x / 10f, y / 10f)); }
+                    isX = !isX;
+                }
+                if (pts.Count > 2) list.Add(pts.ToArray());
+            }
+            return list;
+        }
+
+        private bool Project(double lat, double lon, out PointF p)
+        {
+            double sa = Math.Sin(lat * Rad), ca = Math.Cos(lat * Rad), d = (lon - _lon0) * Rad;
+            double s0 = Math.Sin(_lat0 * Rad), c0 = Math.Cos(_lat0 * Rad), cd = Math.Cos(d), r = Radius;
+            p = new PointF((float)(Width / 2.0 + r * ca * Math.Sin(d)), (float)(Height / 2.0 - r * (c0 * sa - s0 * ca * cd)));
+            return s0 * sa + c0 * ca * cd > 0;
+        }
+
+        private void RenderGlobe()
+        {
+            LoadMap();
+            int w = Width, h = Height;
+            if (_globe == null || _globe.Width != w || _globe.Height != h)
+            {
+                if (_globe != null) _globe.Dispose();
+                _globe = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            }
+            double r = Radius, s0 = Math.Sin(_lat0 * Rad), c0 = Math.Cos(_lat0 * Rad);
+            int bg = BackColor.ToArgb();
+            var row = new int[w];
+            var data = _globe.LockBits(new Rectangle(0, 0, w, h), System.Drawing.Imaging.ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            for (int py = 0; py < h; py++)
+            {
+                double y = (h / 2.0 - py - 0.5) / r;
+                for (int px = 0; px < w; px++)
+                {
+                    double x = (px + 0.5 - w / 2.0) / r, rr = x * x + y * y;
+                    if (rr >= 1) { row[px] = bg; continue; }
+                    double z = Math.Sqrt(1 - rr);
+                    double lat = Math.Asin(Math.Max(-1, Math.Min(1, z * s0 + y * c0)));
+                    double lon = _lon0 * Rad + Math.Atan2(x, z * c0 - y * s0);
+                    double u = (lon / (2 * Math.PI) + 0.5) * TexW - 0.5, v = (0.5 - lat / Math.PI) * TexH - 0.5;
+                    int iu = (int)Math.Floor(u), iv = (int)Math.Floor(v);
+                    double fu = u - iu, fv = v - iv;
+                    int u0 = iu & (TexW - 1), u1 = (iu + 1) & (TexW - 1);
+                    int v0 = Math.Max(0, Math.Min(TexH - 1, iv)) * TexW, v1 = Math.Max(0, Math.Min(TexH - 1, iv + 1)) * TexW;
+                    double m = ((_land[v0 + u0] * (1 - fu) + _land[v0 + u1] * fu) * (1 - fv) +
+                                (_land[v1 + u0] * (1 - fu) + _land[v1 + u1] * fu) * fv) / 255.0;
+                    // licht van linksboven, donkerder naar de rand
+                    double li = 0.45 + 0.6 * Math.Max(0, -0.35 * x + 0.4 * y + 0.85 * z);
+                    double edge = Math.Min(1, (1 - Math.Sqrt(rr)) * r);
+                    int cr = Mix(26 + (92 - 26) * m, li, edge, BackColor.R);
+                    int cg = Mix(66 + (140 - 66) * m, li, edge, BackColor.G);
+                    int cb = Mix(120 + (84 - 120) * m, li, edge, BackColor.B);
+                    row[px] = unchecked((int)0xFF000000) | (cr << 16) | (cg << 8) | cb;
+                }
+                Marshal.Copy(row, 0, new IntPtr(data.Scan0.ToInt64() + (long)py * data.Stride), w);
+            }
+            _globe.UnlockBits(data);
+            using (var g = Graphics.FromImage(_globe))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var grid = new Pen(Color.FromArgb(28, 255, 255, 255), 1f))
+                {
+                    for (int lon = -180; lon < 180; lon += 30) DrawPath(g, grid, 61, i => new PointF(lon, -90 + i * 3));
+                    for (int lat = -60; lat <= 60; lat += 30) DrawPath(g, grid, 121, i => new PointF(-180 + i * 3, lat));
+                }
+                using (var coast = new Pen(Color.FromArgb(120, 18, 30, 34), 1f))
+                    foreach (var s in _shapes) { var sh = s; DrawPath(g, coast, sh.Length + 1, i => sh[i % sh.Length]); }
+            }
+            _dirty = false;
+        }
+
+        private static int Mix(double c, double light, double edge, int back)
+        {
+            return Math.Max(0, Math.Min(255, (int)(Math.Min(255, c * light) * edge + back * (1 - edge))));
+        }
+
+        // Tekent alleen het deel dat aan de voorkant van de bol ligt
+        private void DrawPath(Graphics g, Pen pen, int count, Func<int, PointF> at)
+        {
+            var run = new List<PointF>();
+            var prev = new PointF();
+            for (int i = 0; i < count; i++)
+            {
+                PointF ll = at(i), p;
+                bool front = Project(ll.Y, ll.X, out p);
+                // de knip in de kaart op 180 graden en bij de zuidpool is geen kustlijn
+                bool seam = i > 0 && ((Math.Abs(ll.X) > 179.9 && Math.Abs(prev.X) > 179.9 && count != 61) || (ll.Y < -89.9 && prev.Y < -89.9));
+                if (!front || seam)
+                {
+                    if (run.Count > 1) g.DrawLines(pen, run.ToArray());
+                    run.Clear();
+                }
+                if (front) run.Add(p);
+                prev = ll;
+            }
+            if (run.Count > 1) g.DrawLines(pen, run.ToArray());
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (Width < 40 || Height < 40) return;
+            var g = e.Graphics;
+            if (_dirty || _globe == null || _globe.Width != Width || _globe.Height != Height) RenderGlobe();
+            g.DrawImageUnscaled(_globe, 0, 0);
+            if (!_hasRoute) return;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            Func<int, PointF> route = i =>
+            {
+                double la, lo;
+                Geo.Between(_lat1, _lon1, _lat2, _lon2, i / 100.0, out la, out lo);
+                return new PointF((float)lo, (float)la);
+            };
+            using (var glow = new Pen(Color.FromArgb(70, 255, 190, 60), 7f)) DrawPath(g, glow, 101, route);
+            using (var line = new Pen(Color.FromArgb(255, 205, 80), 2.5f)) DrawPath(g, line, 101, route);
+
+            PointF p1, p2, pr;
+            bool f1 = Project(_lat1, _lon1, out p1), f2 = Project(_lat2, _lon2, out p2);
+            bool leftIs1 = p1.X <= p2.X;
+            if (_hasRx && Project(_latR, _lonR, out pr) && Far(pr, p1, 14) && Far(pr, p2, 14))
+            {
+                bool free = Far(pr, p1, 46) && Far(pr, p2, 46);
+                Dot(g, pr, 4, Color.FromArgb(190, 200, 215));
+                if (free) DrawTag(g, pr, _nameR, Color.FromArgb(205, 212, 225), pr.X < Width / 2f);
+            }
+            if (f1) { Dot(g, p1, 6, Color.FromArgb(90, 220, 130)); DrawTag(g, p1, _name1, Color.FromArgb(150, 240, 175), leftIs1); }
+            if (f2) { Dot(g, p2, 6, Color.FromArgb(255, 110, 90)); DrawTag(g, p2, _name2, Color.FromArgb(255, 190, 175), !leftIs1); }
+        }
+
+        private static bool Far(PointF a, PointF b, float d)
+        {
+            return (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y) > d * d;
+        }
+
+        private static void Dot(Graphics g, PointF p, float r, Color c)
+        {
+            using (var b = new SolidBrush(c)) g.FillEllipse(b, p.X - r, p.Y - r, 2 * r, 2 * r);
+            using (var pen = new Pen(Color.FromArgb(20, 22, 28), 1.5f)) g.DrawEllipse(pen, p.X - r, p.Y - r, 2 * r, 2 * r);
+        }
+
+        private void DrawTag(Graphics g, PointF p, string text, Color c, bool left)
+        {
+            using (var f = new Font("Segoe UI", 9.5f, FontStyle.Bold))
+            {
+                var sz = g.MeasureString(text, f);
+                float x = left ? p.X - sz.Width - 14 : p.X + 12;
+                x = Math.Max(4, Math.Min(Width - sz.Width - 6, x));
+                float y = Math.Max(4, Math.Min(Height - sz.Height - 4, p.Y - sz.Height / 2));
+                using (var b = new SolidBrush(Color.FromArgb(190, 16, 19, 26))) g.FillRectangle(b, x - 1, y - 1, sz.Width + 2, sz.Height + 2);
+                using (var b = new SolidBrush(c)) g.DrawString(text, f, b, x, y);
+            }
+        }
+
+        protected override void OnResize(EventArgs e) { _dirty = true; base.OnResize(e); }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            Focus();
+            if (e.Button == MouseButtons.Left) { _drag = true; _dragFrom = e.Location; _dragLat = _lat0; _dragLon = _lon0; }
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            if (_drag)
+            {
+                double k = 1 / Radius / Rad;
+                _lat0 = Math.Max(-90, Math.Min(90, _dragLat + (e.Y - _dragFrom.Y) * k));
+                _lon0 = _dragLon - (e.X - _dragFrom.X) * k / Math.Max(0.3, Math.Cos(_lat0 * Rad));
+                _dirty = true; Invalidate();
+            }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e) { _drag = false; base.OnMouseUp(e); }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            _zoom = Math.Max(1.0, Math.Min(6.0, _zoom * (e.Delta > 0 ? 1.2 : 1 / 1.2)));
+            _dirty = true; Invalidate();
+            base.OnMouseWheel(e);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _globe != null) { _globe.Dispose(); _globe = null; }
+            base.Dispose(disposing);
+        }
+    }
+
+    // Venster: afstand tot een station, met wereldbol
+    public class DistanceForm : Form
+    {
+        private readonly Label _lblCall, _lblKm, _lblMore, _lblHome;
+        private readonly EarthView _earth;
+        private string _call = "", _country = "", _rxName = "";
+        private double _lat, _lon, _rxLat, _rxLon;
+        private bool _hasRx;
+
+        public event EventHandler HomeChanged;
+
+        public DistanceForm(Icon icon)
+        {
+            Text = Lang.T("Afstand - ", "Distance - ") + AppInfo.Title;
+            if (icon != null) Icon = icon;
+            ClientSize = new Size(560, 700);
+            MinimumSize = new Size(440, 480);
+            StartPosition = FormStartPosition.CenterScreen;
+            BackColor = Theme.Bg; ForeColor = Theme.Text;
+            Font = new Font("Segoe UI", 9f);
+            KeyPreview = true;
+            KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) Close(); };
+
+            var top = new Panel { Dock = DockStyle.Top, Height = 118, BackColor = Theme.Header };
+            _lblCall = new Label { Left = 14, Top = 8, Width = 530, Height = 24, AutoEllipsis = true, ForeColor = Theme.Title, Font = new Font("Segoe UI", 11.5f, FontStyle.Bold), Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right };
+            _lblKm = new Label { Left = 12, Top = 32, Width = 530, Height = 40, ForeColor = Color.White, Font = new Font("Segoe UI", 20f, FontStyle.Bold), Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right };
+            _lblMore = new Label { Left = 14, Top = 74, Width = 530, Height = 40, ForeColor = Theme.Text, Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right };
+            top.Size = new Size(560, 118);
+            top.Controls.Add(_lblCall); top.Controls.Add(_lblKm); top.Controls.Add(_lblMore);
+
+            var bottom = new Panel { Dock = DockStyle.Bottom, Size = new Size(560, 82), BackColor = Theme.Header };
+            _lblHome = new Label { Left = 14, Top = 10, Width = 300, Height = 20, AutoEllipsis = true, Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right };
+            var btnHome = Theme.SmallButton(Lang.T("Plaats wijzigen", "Change place"), 116);
+            btnHome.SetBounds(322, 6, 116, 26);
+            btnHome.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            btnHome.Click += (s, e) => ChangeHome();
+            var btnReset = Theme.SmallButton(Lang.T("Beeld terug", "Reset view"), 104);
+            btnReset.SetBounds(444, 6, 104, 26);
+            btnReset.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            btnReset.Click += (s, e) => _earth.ResetView();
+            bottom.Controls.Add(_lblHome); bottom.Controls.Add(btnHome); bottom.Controls.Add(btnReset);
+            bottom.Controls.Add(new Label { Left = 14, Top = 38, Width = 534, Height = 38, ForeColor = Theme.Dim, Font = new Font("Segoe UI", 8f), Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right,
+                Text = Lang.T("Hemelsbreed. De plaats van het station is een schatting per land of regio.\nSleep om de wereldbol te draaien, muiswiel om te zoomen.",
+                              "As the crow flies. The station's place is an estimate per country or region.\nDrag to turn the globe, use the mouse wheel to zoom.") });
+
+            _earth = new EarthView { Dock = DockStyle.Fill };
+            Controls.Add(_earth);
+            Controls.Add(top);
+            Controls.Add(bottom);
+        }
+
+        public void ShowStation(string call, string country, double lat, double lon, bool hasRx, double rxLat, double rxLon, string rxName)
+        {
+            _call = call; _country = country ?? ""; _lat = lat; _lon = lon;
+            _hasRx = hasRx; _rxLat = rxLat; _rxLon = rxLon; _rxName = rxName;
+            Fill();
+        }
+
+        private void Fill()
+        {
+            Text = Lang.T("Afstand tot ", "Distance to ") + _call + " - " + AppInfo.Title;
+            _lblCall.Text = _call + (_country.Length > 0 ? "  -  " + _country : "");
+            _lblKm.Text = Geo.KmText(Geo.DistanceKm(HomeLocation.Lat, HomeLocation.Lon, _lat, _lon));
+            double b = Geo.Bearing(HomeLocation.Lat, HomeLocation.Lon, _lat, _lon);
+            string more = Lang.T("van jouw plaats, richting ", "from your place, direction ") + Geo.Compass(b) +
+                          " (" + ((int)Math.Round(b) % 360).ToString(Util.Inv) + "\u00B0)";
+            if (_hasRx) more += "\n" + Geo.KmText(Geo.DistanceKm(_rxLat, _rxLon, _lat, _lon)) + Lang.T(" van de ontvanger (", " from the receiver (") + _rxName + ")";
+            _lblMore.Text = more;
+            _lblHome.Text = Lang.T("Jouw plaats: ", "Your place: ") + HomeLocation.Text;
+            _earth.SetReceiver(_hasRx, _rxLat, _rxLon, _rxName);
+            _earth.SetRoute(HomeLocation.Lat, HomeLocation.Lon, Lang.T("Jij", "You"), _lat, _lon, _call);
+        }
+
+        private void ChangeHome()
+        {
+            using (var f = new LocationForm(Icon))
+                if (f.ShowDialog(this) != DialogResult.OK) return;
+            Fill();
+            if (HomeChanged != null) HomeChanged(this, EventArgs.Empty);
+        }
+    }
+
+    // Vereenvoudigde wereldkaart, gemaakt van Natural Earth 1:110m (publiek domein)
+    internal static class WorldMap
+    {
+        public const string Lakes =
+            "qY2WX112UKMM2A64803J9L34774003JBN5RFH0D4U6.xz1sX1K88HOd14D959Md1Y1.xd2uc1LGs1FW2MM5J5N3j1NX13L0b1A12W13.jn1YRD0CAW148164A049D5V2.zp1gQA1OCI0E4I2HBZ1DD" +
+            "3N6._t1WUSIW13CDM115853781375236b15PA8An1HB6J3SK.cL2470FFH6593D093584Y1AAK8.qIec1MCW1D895105H0357004BE.in1cT41F5t1414139115913JDC6C6024G8y138124.eJh55" +
+            "228563ABA5G485A4W18H19414H55GD2BCN.YMz876357I5O6A0Q7C26A92L673H4P40.u8Wb115B5F106MA.jo1uG300641.Xr1-672961860.cNk71244600731.hh1XAB826I96931.Z-1cX1J43" +
+            "464144640356039E1.gM-c1EJ55D194E0LG388116A784HAC1.Zc2wP07943A.pf2if157V105X19AA30T7B4GEn16i3G21F7q12.na2ya1R714g1Gq15.r_1ea1817DPH2821863CEA.do1mSCF55" +
+            "F29E2D990FB55K52F916C80IVCM4984425Y27.jr1uSE1DL18759F076D0BBBB37C1K8QAGHD12KK";
+        public const string Land =
+            "mm3XA09P718.gl3zA64651BD1921A86.hm3_93B0A.cLJi2f12BSJ9N2BC53X1EV83FBL7B055J1N6D15QBGH4f1I9OBC5e1A0KM5K620C7C.j5gH0Z1X202n1J1394Tj205528i1248886SSMAO62" +
+            "6GY1064C00C.ti2qUt1SZ18BI2CNA3GNE0AAA0CX1EX1a1TIBAd1HTMJ6J00y5w2Fg1EU1-1EE7E46AE1W1HSE2FO486O1k2Fm11Q9R9a13e26KBMAJ8C8e12c1FM2Y19-143CI4W170HCGG0AKj1K" +
+            "2MOEQ1K9SLH9c131JSGOD5DIDMEEI2Mw13Q929FBE919b1DR1L6TZ1NDR1F71BL3PFJL7F1NU1IX1S4c17Y1Hk1Ds131F6JELUJG6AM9UDCW18MECE1EDINEOM9I5UE6s17I4g1H67a100H6NI3GBS" +
+            "CKMC8W2X27Di1LW15E58FE3852NRDX15NHX11h14n11FDP7p1j1G4Y1Qe1GU2I9HBCb1Q9Y14KM2DC7NB_1JNFD21Ia1Gr13DC0S76D354FDDND315Z20VJ57b10916Bh2N78KU9Y1JA247238915A" +
+            "b2SH5T6F3r1C523C7007.lq1Yd1E8S003N9D0.xn1mj1LA2882k11a1B05.bo1wc18680437B72.lw1yk1B7R2N4AAS4.pw1km1l1234e10E3.ly1en1O735T3F49808.Zt1mk1p289MJ8f12L888e" +
+            "11M5e10I755O5C3u11W14g20K767D3R5P4.nb2ym1S355b15R6G8.hb2en1Q3t1304K4.tY1YW1NTE8C555I586K75DE4AN9F71D44G34NHB0EAJ4x1016C874GCKW1ECG6A0.jq1se1k1B09G2E7H" +
+            "5T6B8l1J7AP1GAAY1E049A4.dn1ej1K6e2H29c16KDm17I7IHZ19m1BU5UHU05DX1NN8VKP11Bu1PCJ5Dh2Ko1R27r18f1CNA66v1K05v13H8EEk24568AOKBGTAf16E4LEH0F895Z13d26h28F8K8" +
+            "R05KGIK8q16FBGDIGq1AY1L1B.Xx1gk1m23THN3LFL2BG0AAA.vi2ol1i2Sw121DF7t17V3.zo2uX1K25LGF70B8HG1A06.zX2on1-29MHV2V6j12K6N4.bj2gU91X1858H616L45A06q19IFK7.zh" +
+            "2mk1k23g1Df2JPD07p1998j1Ce1a1JC.hZ2il1c1449B9Z23n17T036g1Av23R4SKI6u17a1BY10RII8M1.nY2sj1M7IX1c2J17V1C755d28x17r25BAP6H1NGi14S0Q4d14b2198k18V0X16UMs1C" +
+            "K397k16Q9OAI7GHA8DKI2.t-1kj1LEM8O3a1465J9W173HX17H2D6n1G06.pY2Wk1Q0G3HBTE.nz1-l1G70B9DV1L40AV01EM0U6S0._x1io1E6K274k12QBY27GBO7R5Z1Dj20LA26G6b10L6BA.d" +
+            "v1cp1y28U8O1M5GC-14e20w12i43m2713p3Hi10l2HX1Fr17x11S1D3G9H5V597R543Y1003r1Bp16v13Z241Aa149EE2q19PEX14G8a1466R87Cc23W18p30Z18d1E._k1ag1D5L03A8AI4G5.by1" +
+            "kh1E7D5P6F1R8W1E.fe1cVW13M703Z16._d1iT67Y139770N856.ti2qUeH008804B61s1BG4U5I6c2R69A2478113K9AX1JT87i2O5CA2c1068W1Ka2026E4EOGE63E4850RGHz1LDF0B69801663" +
+            "15v17F5U463R5D00455613DDF16968D07FN4E983I194BD2E50H616PDFJ5DB909715X1N7B3D4DGT8V0L5B51921876Ne16ELQ74J9PGd10N38H317273D0DCH1D4T5l1X1570D6F71TC9MTc1D8F" +
+            "0BFF6B69KTOX1009t10h2O24l133ABC9216f1C1CJKFS04NO3G9A4G0I5G8I4a13SBQ24U7AH66.ZX3oCCBHB343C4604.lX3WD735622.tY3oD67105036.pZ3yD1554.Xe3ub1G127B1P8.t_2ea" +
+            "1C1A5b1H963A.Zu2oh10x5K0K5ULe1IC9UHY1Z1Y1D0B99TE5INGBIn12N6f1Kr1CR1z1IL34Df2F3AAKM656PBDBRDE9HFf1D57T959N7D0t1HX1514-1QO2A8SCKC2ECCN554B7BA557AJ7B01C4" +
+            "6B8P3TE1CD88CGA6AU0G8G0E63894E8X1355D6T3R678PCe2IG019g10FCN8X1IR8CAa10OA6AK8w1CI1UCU5G784Y1113W13K2W39Q4.fh3yd1y19F5N8H132.qs1uUFDF01J99d16DZ1n1BIX1D5" +
+            "2BD498b20R8B31BX16B137b1H9D5058P23G902KNEv13HIp1Op1B2f290DED6N375146838N67IB606K10EI4G14I3EJ1F4f1B942ABCF0FEAG34EMMB2Eg1MU0a2LM8W12OB66S06AVEI836K6DE8" +
+            "6i28A4o18I8a136LK6Q719K0o1K75QFi1n1CAQBU6A3ABE387Q2.WZ1wP1g2q1Cq1NIHw14OD1JA04FQ16760AEQEC461HDG7E6O9PFN2164AR5FNF259G34DBLP60Cj1IZ1O9K74J1741GRCX1J49" +
+            ".au2p1e2POJ4BW1B69H14DIBCLC007E353M715D136b16POBGPARB2FF5V4.i_2f28529557KJGD644QD.o-2p3L990RC26S16A29C0GE1CC2430B5B91.uW3f3ON77HK3G42.au2p10X4HGJ435P0" +
+            "8GE65M9Gb1IF0TK59713GFAM6E016T07CH47AS4A6W178d1MBGMMCI0W1D.ak2n529DDF50A8C.yp2f41G8E4509.sf2o2BHEH19MHN15D0HHD1J7T16L77CD296N77AT21Q969G1I2ICE2DE9E4C1" +
+            "CAA2I5G4AS888M.ym2t1M56FFAF0P04C.gl2h2D438K247.-l2i12BC1271F921D89517C5Q4G.wi2IO0KE23FJD3J4n133DIHC8a1809947BH7KP35IN0BB576AGJ73628DC2KD52p1B3766I3K70" +
+            "5E8EGs1IEG5.ch2j6PEI4A58513.wh2f5W1819T5R208G4.-f2d5C247l158AA266.wZ2_327c1168a178DU3OBL7LAd10f1CL1Z183AH0EKO1.eX2LANE1AD3N1VL0FIPGNSPg1FIDW1HE9GZ1Y11" +
+            "Ai15-1z1M0GDCFE97F.xg1xW1GNSBS599H0B6V0._Z1xI9Z10J353LQH3DE719HPT9d13L24B3F49B5L3H8752JE5A86BH5FB7TH0FB5DKDK37HNBBNH7776LE9h267C0ED0561MG86E1AAG6Q1CA4" +
+            "189468783M843QAc1C65K0IEE0GCK0I547Y1CM1I6IEKEC58460Y1MA6K16GIQ5CD8GO0e1b1G1i1N47JTg17G2IG4IA4AB0FVJ.xg1xW10j1W1057F5L2Z18PCJAROe2PAA6EK8.lh1_AAD2DC77J" +
+            "Kn1E4255JL90X13567DBDJ5H2HBL8X1630HBJ0FDD0H6JB59b14P734L8757A327932B5P9F295DF72L65E00D8BY25H0PB3HV6j1O7E6C9C1Y18KMGT6IG6Y1O7Ag1D65PB4CY2AC7g182a1-25U6" +
+            "G1OCQGy35-1A4.gIv26d1CBAN72V55D675h1IB642LF2DIF43AB5F27AL006F2P30O580O3KN0289013B17F94J5BIBQv10L316424E846168A02583SU0G8KMK266g1AO2Q8AC6SDU58EA1MAE346" +
+            "82Y11CF81Q667GD0N81LL9X10D553D1969.WQX1BG0g2MSE2IEQ0k2w20c1S686801RHn1Tt1d1l1b2p1.mOz2RK1Ch2g10MMa19Y19CQQA30987E0OFU368IA87E0HL0f2CFD75751DX1.iFa5LG2" +
+            "MBC1E763I708G186634ESI11u2O00e1k706J332J8NIB9BD155Bh1271F7JB9BN755J0H5W1981E2G9003B0452BJPB1FC73159303J034D05152DGD1BRB5.yEeC2l2H2DR4355277F804H8505D1" +
+            "97DLH9P027HDP77635F1267M949A4AQ0BI0Q7E28B20C98AQOI2QCo1FI3W1KA.vi1gC0H334505Z1473B628Y15869808B246.vi1eB0636442MW1545C015A0A77794F09334517D54.sl3ki1Q8" +
+            "0DL0.sUWT9BH3JJIH1DMNFB70DCH658J4B1TCj1813PIN8FAE4GG98S806H328A6I2463C8A06f16BAF3N87CF21664BAd139KK08654D424JG461AJ49134J67K96865IEC14MAJAy1c18ATE8CHE" +
+            "EILMIGVE4Ec2GY1Bs13i2NG70DL9V5v2GD3W1D2Tg1B2ABAE6m1BG6BEk1KI1I5CEFCACDCs17C9N10BE5W144Cm3SG1JBO1E6c12U8MBOCLCC6w15a3REAJA16N288BMa1IEIE4s134BJFE56D3RM" +
+            "B9Db1RM186M66AIABA8EL23AGKPGa1E3EA2AB7JM19EY18g10a19HG1KY14y22FCOCM0e1Aq1464s12G3i1Ac104AK8m18Y15R5k1149K4w10i19G739v2Ls17I4ADA6W14W2349q212Eg21W1BABB" +
+            "7OFW17KKW17Y16c17E6Y11FIS8q5BIBq1Fm24e11G71FO5S4e21c12a1HO6FEA8-15g12w19S70l2P9P2I9CFA52755Z14f2Fx1R77REp1F98H9R45DNJ27M31RJ17F87X1B7LT35LRH7EJg2ASIC0" +
+            "8W16c2i1a1GGUN1BHp1LFQp17n1VGDf250ET4P9x12X25j4r2W11ABK3CAM1SL2HFJ1N7VTR7DX2v1RBB0BARD173EA04O5II6O3EK6MIQV5H7T07INEX187IRg1j1Ep13F9A50997HJ09RBN8N1L8" +
+            "TDh17h14VKJ2h15R83Gf16L8LJ8BHDn16DAJ0H6Z2PR5BCP178D49C94T5PCB9h1o1PG86n1JJ02AP8J55MZ14H7n1793h2775EDJ545H7W1D59R055NCV1L7Z2MT0f1L1DLCDL439FGDG0CB19.qw" +
+            "1qo1g16e1Bk1H5Hf11t14X18FEP4.eW2on1q1B57n37c1Q.us2ol1s10e29FFf20V3d1EAC.qy2Yl1o13L7V2b1866.kt2yj1I8Q2S725.WSio1c2445U8U373h1311N3L4C8.cE-X1x124AS6U5.k" +
+            "X1Yk1m1I5Ak1AY2EY22Y18e12E7D5Z4Hz1JTJVH4Hc1Fh2258Z161AK41Ce1G.gv2oX18J1HUt1T6BRIL0DFCBD3G0g14E2SBI2SIA78A4.fj3Wg11BE55Gs13e1HJ9V11H73H0f1C3AJ2N19648N3" +
+            "A9B70m2.rl3gi1P10EK2S5.yKuS64K3GBK237L3P9B448J6MC.hn1uGO003L3.pm1yGG73D322A.xm1uF608H09513C76.dc1hW1OCG5C8G935R578H9.k9wn186U2w2Ln179FH39FN0f1CI6T6d1I" +
+            "FGu16A5.kJmh1n198EP8T79DJ9J6P1NCN51Db145BH0_1_16757J2DJ2PC95NPNBCd1NR3PA7M5k1ICs1Ic1Ks2Y2u2e1i1AW11UGc10a14-1DP5.aHYo1TBv11v1434R2L8-16S3K6.kFsm1h19Z1" +
+            "6E4B8g1487.dTqp1a2Cc20Q6c70-3Fb17t51A3c22-15c16G7L9q4Ey13C7x2H_13k11d1P0NOBT1X15c194HL0QHh11O775t13QD07d1895S3QB6FX13d1I6BNBo21h3Vn27J7RJh1DZ29HD0D9BV" +
+            "F8FJZ1R1TId10HADKX1O9E3IRI8ED8KOU6884Gp1BN61E8Ay13p1IJ1F6MIp1g1P808r1Cl40v1Iy28p24j1828s4K88r16G8c2EU29Ak38-10M5q1As3Dl1A.Yh1hUE5I33BV1.ak2n524G6M261h" +
+            "1J.cAxHAA8547M3A0IA0g2IL1B45E2KE4AA4I7G0E44GC2CKIGSEa13Ef11RF25D05CBC24AE05V59HBNX1b1X1D7V913B293L4J1b19B790765298011G7E640E.aIZI659F913571DEMK86.bf2g" +
+            "Km1413i2Nu100AY10UNAJC5G5CGG0E7Ub1ALUB82BV3b149APQZ1M389y1GC8AY1a1AS06309B93D417N54705B3213b100990MH15N09F231BNMPCb19p2ULEV878LCDM62164606DSl1m1H8142C" +
+            "LG3EB0JMJa128F851B6174NSR47204BOLIb109A0GHBB5Cb1Q1QNG13HABCA0880ADEB6._Z1xIC2KF80a1LCD996B7BLBF491HAD1BC.hX1ZL5CAABEZ1M70JGB1m1k1W1K0G9C936Y174D37W1D6" +
+            "73J40S5A640C8O3CB6184Cd105O403QB6B0LA78L2LI2a1P1RF55h100UFBH07CB04ABC7I6408C61A6Gg1KI0AW23C760EE228B20Cc10868H44CBG226O828E604H21Q7640U564a1A8816A0431" +
+            "76367573F8JC9A0OCQ10EI0K76685A068IY180Gj1A32DFF65a110JGCw1JA93BO6c19U0UFQLE5I087AZ17X1b1d1Rd1515D2b17h1573PJP1JH93BL0T7F7L5LFHJ1D2B7TD9LZ1VN7J.jh1x6O0" +
+            "66SGQ21Z1MHM187M9C0C54P306Ne103B27C54B7N0B5306HAr139H7X114N07FBEP6FHD3Jo18KB81E9ECM7G48168A0W146.rh1r2H0f1J5F29B507538HCB39C08BI0GC0T81C2GV350V7925378" +
+            "FHV93JA18f2g1FE7G26b2-3RM689K6EGC275525G189CA2CEIO8MK6E3E62SNCJG1A481C0G7DJ61.vf1Q337I75b100BC117D10D854B9_19A52EKF8B07293F2BKRO51HC51F258NC16821A66A2" +
+            "GM764C3I443I7A2A81465C24C1EE824OCAC024G1W1O806535D3HL7PA18D0J87c10EHY14837H1DAN99C9.hm1k5136B3572199I44HE9135B513AB73913C135238D47013126E3408826703A06" +
+            "3UA66C0I7.np1W67107435D943628JA7A2533DA2E3266E3A0A54469.fq1w633F831D411d1a1244382661AA04463CC68A3Q835275D0N7J.zp1i9P794HJ54339029555036522832B1HC6614Q" +
+            "KK1I4K0C3.xt1W9IB84833DB2VA.pv1Y92C14AGO026LIA00Ac101b160E3JB27JJL4.rt1aB24416C40431F3J9B50.zb1e32577Z1953T630852PI103D517N715F1BC5KBAAA9O2E8I74X13DIb" +
+            "10780K7E926A2GIME41591670B998F806G760GO818886DE1E905e10A7G1C604m12F569G0G92FA083FB0767H52953.fZ1c1F0NB90BA7K4G685854283490DG641AI65808GCE7CD0980KF3HB5" +
+            "1D8F6029.XY1k1B4H00D92DI1A507G2EC64IO324G0K39H2D8B.fW1q2HX15790765574486I7C1EAIM7MF.y3-UA5S39D1D539223FB07A2670567756DA317HBb16T51BN3LA73Z1878AC4e1Z1W" +
+            "1T81EQ4Y155OI9k1G6GI44580OHA2MB.k5qQE84F7F745E.Zl134D5DLJN7DH1BB97AF2166618AE3A79BA441I64CQ18OCOB67G162.jf1oBE533F0B10A22.lm1oBE1A345J3LA26.jp1mEY11I5" +
+            "87K2a1PI315G0E713D3t10EA76B0763CB0N8P47484J2D97035H0OI.mJzDZ14BAF25K72LMHW1Y13US6228C8G207I0W1F1d29F.iIvDRDHFBJB13FD3F0H89339JDD1362CHM0y1K00c2k1887C8" +
+            "M4IVML816JG1.kClF0f2H990L4387699DG7EFW21a1HOFc1FI1GA4Q2C7q22E9m11q1CM5TD78j170b2J0.jAm87G9684MW1A1K4OBOR6N652507J1D6j10N31GI1G8G3A436D37695.b7u71E565O" +
+            "842CK5K424o204E32Jk5W10c4t269K72BM20j1BD1Bh1575P134B1H737F79994551DFF05572BD5189135L25606504CDIL9F891.rAaD66k203U4AK21o1Y200Ui2l1V0Kj5413Dn2013J3B6701" +
+            "B73NSNCJ392770C4A4I5U2A.s1-3F35E2k1341ABE2AQI6660G94J3723FJ3B.g9gE4VGHBn11PNH9PA70BC17F30DM30FBP8H1B791NA939078J8J3DL1HFA50550EN608BE0IC286i162CCE0k1S" +
+            "8w1e1a2c1W19A9.s1-30i14CGK14483C2QEMK4K787A0A4O9A2C8I2Q7GC40EL408739FFFf1B79PB7BA71B951DVZ1BF2HQDE.Y9Y88D0PCHP039A9A38LHT0TIRA50PVAb10t124G7C947C06EW1" +
+            "62CA82C9C8AQC8Gg1GG4A7806.Iy619CD29431j16DF3585M4I381U7A06.0y605892T473H29AJz1NH6287I4M8G5u1._4i6M146A227E6MF66A0E54R7F3L8H17X14N3b1B2QJG481A26200CA69" +
+            "O26.n8y7O5K205A2G7MAEH3B6005653115AN950B70375034289CD31K9EF093FHHK963E528AK6.jAu7O4a100F71B379BA70.d5w40F37KF1PP8Z1QBE6CIK82AB17436048.d8o5GIA4G0AD2J6" +
+            "2HJ5BJA9A.h3m61C6806GG2E66A384MMI8C243E00HCD07O50D559137n212RD69055.aHe3X12H774L9927DT6REJF0DR4B99H1E96HS0UGOG24685Q8IE18Q0IAEMA8E227CB1LW1N05MJ6BE5.o" +
+            "Bc21B9N1R5JLJ7J0F37NL74169057DADBFKGC7CK82AA9I16A0S9CAO54D15A2AO1W192CAICA.Y7k1Y106JE2639NAB0R59H29A19J78BFBX1c1BKEg1a12.W6k1Y100NT092.cJb5g1H896F7L4F" +
+            "575HA5x1F2DF1B71751TRX14B6D2F3PS0W2g101e18105M089G1C649G3EHG11M53HC6i1586E62.mKt5I3CF6P5F6P60858D2P935DBC1E4A087451LG6I683G8M5G.qLb7E2O5K266C0M8GC492Z" +
+            "249DRBBf1Hp1h11DAF4F403R431797d1H75274119D05O2MDg1KOAG2e2VGH01My1GC962831VCB6EA41Q7E76505Q.YKrG39B1BC06482660A1.a8_2733D315GEC.s7v3M4w10CPCHK6A38GC224" +
+            "A017O04J0N670NY142d1f100_1QRZ17l12DAp21B8D2L71CCk1AQIM2E0CFU6C9Y19C.YJl16JJL900O5AC16C.gMkK35523B413313A2079VBY166AW1E4.iMwKD3IU804797.-Uv7CL2N675F5C3" +
+            "54F17531Hj1f4X1DRCDi10E2GA208AE2E9M0I8Oc18SO6A1881AE2C6A.aMsJ912444324C61.jAm8M046E5E44593F4F7H2.-5-I7a1TO1GCC6G3I4AM8E109G8239909631HD949C049831DRJ0H" +
+            ".j5aH0SW1Gc186AO82EA2A8Q448547W17EKAM4W1EY26A3K8K083E0394H5FBB2FUNEr11v177CD0989A4G98BZ2b1v1d1R7L11CJ85A.cMeK46M7e1M8Nh1DKJ99F1BDL48Y1.eW1aF4205G4S1g1" +
+            "e16N901B4393079Jx1A.uVmF1E6A62653N50.WUuI8RD13AH2EK.mOaK7Oi1K8O1GUKM185A4CNE52BB73DEJO9AF1D6009CBP4DJb12t1e1TE.mY1cE6OA4342CA08DC5Q5GH6303Pb1925F0F90B" +
+            "55DB0750793B0L5Lk1y1KEe1.cZ1YG386621.me3z9CB5158.ee3v93MA54F.aW2q75OEGQ4I1G7AEI74D1NX1D8BJ1H7F2.uX2-8H2P3DF6NH8H04GH01LFj10FE0CZ1A9C3A957B11AF831763AJ" +
+            "M3B1C2CEe1CI7I1KHQ648ITi184AME2MC852BE05L2HKC63C246G1EF2JGF1H.aZ2y8H89DF8682IFG1KDGF235B154JB1I6MD01C76MK23A01MA4KX1O08HB555OBUf1ED6D.o-1uCLBD19L73Uh1" +
+            "7H53IP2J8HJd11G6E7C2M7A9o17GZ1NN66Q3IFO46B4DG1G830EA618460MG3AG0ACG1CQEE30C6418C06BA30VJF1NM44JC35FO9G407.cX2o6I8K27CY1E2O3E4K5EDETg1NC66C67IN0JY1A4a1" +
+            "2GCA7I31B87M3RHFH3DY1l1IBCF8b11X1d1Pd1Z17C6E.qn2mQ4372DD0DLDL71BIB13L1799194731494AC126CLAc1OEE85I01AU88C.yk2oNA28AM224IN6B0N79H3F7H11A4G9KG4.ys1wUK4a" +
+            "2QI5K0E9o15IE7CMKM7g154FS7i16K1W1Ji13i18UEM7O2NZ147C4K3G8G7ID15j10D5DDT7J9V6BBAFRFN7T0V7L996N0TCJ4P3_149C9IB4NCp16588ODGR8HA.wy1sH27530BD4PD2BBF099FF4" +
+            "0L352795BW1303B9A6C80AIn161E70F87BEBB537C53BAT17b130F99RDNNX1P07b1D5F6f17H0X1B17F65H57B75HIHm1FS9c1HS7c19c2RBD2PO8856LICEi103G9A1GD8MMO1q1-10EICFA7C7I" +
+            "A8W13M4IGMN1F8909D24Lm1PB97HW2RS3C9u150UC42JI7E4W112E76G2g1SG5EAAD77.-v1uD0D742FBU7CH0275B9411D49U4CB648C6DC8CG7802Do159H705BA94C40.gv1iH851DV2D3H804E" +
+            "EA6Q5.Yt1kH0TH0b16BAR4_1S8IKEm1L69W1B.qm1cMHFL3V497GTG9HB0Dp1z1N2LLE72FA94Fh10BDF45GDEX358MSC18741IH87C9AW19M4A366C1Q82GACG026G261860C8CC67CK06618AA5I" +
+            "A8a2CE76F.of1iNW17G66168C06A88A315611F87UGY1145Z2B976H992755J08BB57B0B75L015F09B1FP7B25594L3VAII1EF27UAA94Ee1K7G24AQ84GI428.ig1cNCM3EF46AG1GOS63925807" +
+            "5J41BK2Q5c124H82C32JX12TF782G5226947759B05752F5.ii1kQ48C2Y152CC4S7c20A7E333V957P17DJ4X1D4355b11P6J12CK386G1QGNAD5F8IE.wW1aQ86O4E5EDW103AY1KSB2F83K283A" +
+            "Ja1Nk1H0BF617H33FP739F1J81GD0NIF2LAZ10DBH33E4MF66ED04IK5G8DC5AF31F.iUsIBC0A502E9GNADK4EC81CD6Ne1465ME6EFC3e1I6579C9606DI3E9U3U624I4ECa10M9G1OHE02FDd1A" +
+            "3998TG12DHHILI72H8327RB7Ln2C7Q92Z1BN6JGJ6Ri191D6.gMkK8MA838701GGI0A83M6Q3O8W129B932F7Np2f1.YTeO717G70VG2838S2C733A755I7.y6wa1QO6OBA1QEKK16858W2W2I06Cc" +
+            "132EC0w1N2T67X15JD4Bd2X1DREDK9HLL57X19HN2BFN05I.qHaZ1K543A2K32935KF13E36375J0AJH15309P25473X2AZ15085AC45OK0K86AG818.yJoW1e14C95325G18BO7G4C9g1505794B3" +
+            "5H19517F1B5J1F50BPA53X1608J1LP947394628E024221G0BI5406VEp1F96P2731694AE415AIGA2269Ia16g3B0A64.sEsX16NB3GZ11591HF69NAN1B398739CF008D2359406D2967C285A58" +
+            "645Cc2MK325m21A1.qAYU17B0439FH095h1836J331L2742862A526W12G30G628AE5K8Y17.wDeUA325B3LRR1L7H4JA786C34C028I5k1AC6M5.qGaUI6W1D0563CHF05001DF180INQ.qHkSS30" +
+            "593523NRAV9r127C4432739618B416B8G4MSK8Q1A5K664E1OP0H.oGuY127F759J7J056922CT63GM6s1223A1.YH-Z1A58JX1BJA9214r11L50GACI8GFG04GI4Q9.mHcb123DB6H75F0PAH32C5" +
+            "1D61Cq18.w8qX16B536769178BD0f1F6FMB79510FF4V11596R433F02EAER49608344E3MC0466I3844G043EA5KG3C407M317W1A.cEqR47s11W1AS9B75D6BH2J509H1D8F5D01E964C869818." +
+            "kGYM15T104N448A5W1013.iEwPE0G6E7I20AA35D31N2N3EBL19A334BC973KF09H469B18HD0F8BUHK068A266404.WSeN9376L2f15N7P4L57409B95A88B1H4DBT1FAL237D3JCL0BKDAAGBAMI" +
+            "U28Ec11OCO6Y10-1Lg12OAK2K94717MBD56L35.gGaQK6I127I533N175F95C426E.aDmP7D793204B8184K14168A2362872L.iAYTK9I362CD7574V290335437c1Z1I711n1KFE429808B25756" +
+            "08E042E1048228.W6sT17I30793D23790349790FC9108GC14W1244.u3gV430751322C.y3uV3D301BHA91NI7036o18.g4kX1475H35B04LNEJ3D0A6IUS8.p5cQE869Q269953R718B5B853557" +
+            "057594912S92362E884K.r4cN06AE766C7C824SA65AP15AD70E78SEw23W1187a1784M9O40BHDP3LX18BB73DD3DDj10JF92BI.x3sX14DFHZ1BR2GM9Kg1O4939.qd3bDQL73b1QFKA0.gb3n66" +
+            "5D07C.Yb3_533DI3C60.oa3b6L23428E3.uZ3_469PE7842.cY3h485B27804.ok3XPHNF798AG5CL828E62S7INQ9E80C9E56HEJ2E854FG5C1C8A19TF25529.Yg3dRSMAE664AEA8FG84709TV8" +
+            "9F0F5HX1PDH0B6L236AGQK.gy2lPC12N751F56DDH2BG1EBG0AY17.wk2ZKb1F9HT1H4R3B950JBR2VG0CE60Y19K3M7K783GDOA77IGD0AFS8Q1C8E2D8Eg1ME0c1EW16QU2IEI8HA47A6AA32EGI" +
+            "A4068104K6QLO13CAG84168CC6A1I40AF6C4ODG362C5O6A9DH5027DJ25g1NEBG545I5E6Gm13Q6K168S86692B4127692J6DE6GF174H29616H196Dm1R13CD8J8489444Le1Z14F0NAF9t1BX1F" +
+            "7Rr15X1B7L0H7LFRC2A93HDx1GBC7Q98J26A3E9DH3CC2C8A1EFHB57FF80CLM44x1MZ11l1D.ap1s43JP97G3S8W1E9.ka2iBF61IA8Y1647775B.co1kQ1CE6HY1o1CEa1e15AA2KG0GE824DI9S" +
+            "7EF7N67q15OBC3AHABW23Q4K3UBO0A5MAW18U0O8SG9GCCW15KAU8EEE6k1026HEF8F7J4B338Oa1O7SC0AIKA80A96GAq14k1DSf18HY17OD8HU0I8W16HP5LDJN4H56H3N9009BC7BT729H076DD" +
+            "b1NR5F7J5AA38GCBAd1JBBJ199CBG309G3MEI7E02BR39BH99DK98JQX10FB34BC57VB1l1d2t1X1L1B976B7R9J37L905E68R671L4782CH498FBZ11J72L901CF3NA6GB43KL32OKG0W1945CX12" +
+            "889ED9F6f1RF174P695DD1GB3j16VC5AB4JCF673l1Q3ME10A7A2GLOV85GHE1KB4713I6634KAE4K38EQ268W1A.ai2eFLl19G1GCIGGA5.m6gTC142K445S51947F2F50F69I9AFMFG06553o1L2" +
+            "337BAF29BG719919F714I44DKZ1OD2X1MDA5KPATD28945E865806A3A0A843A048E1A4.e9wNE25F2539F8b1C4A.k5oPA6CD1P9075760O3C.c6iY1B3F47A0K8CI2OA195545A13752FD.u7YZ1" +
+            "69BFLC18.x3sX1R44A3AI2KB.z1iX14CDCN4568856B90K9A6KGGe10LJg123FHHK1KPE1IVO31B9569F9R0X1594B9H2D5B4UKI4V458M6BA4E.X9of13DMDPDh2Hn2AK8h1Aa1406f14CEW12UDU" +
+            "CQ5W1A.WTcQ61EB80GCKNA163F17N530950BA8A5671ND0EH8669844B844Q5229A.wScOB49838406380.WPaR24k17UBC2K367C353A911P6V5JAJ12A3C.mh2-79GI1653H.qi2e6462CC03BGI" +
+            "1HJPBE.Wl2e52N5H7K796F57NC5E6AB85792DB368GOE69G64AE01GG9.Yg2w5PHa1e1AK4F.ki2iB176D3FB73F4FK0Q91B6319FA7C37DCH396286456179C3S872W16IC0C566.ei2a71AC5C00" +
+            "7LF.kk2q76NF66H950E523CC108BGI1.o-1Y442G729C268ID8B2f1856H05D1f1W11ABC1I7A2E.sf2o2d147L779RF3H691B9B2D3DA1EE5G44GW18OSA946804MEEAG80A927UB17D049.ce2i3" +
+            "3L70359A.q8YTG1a1845F5177103D231D04238.yHch13DW1DHFMLDHID7BUD79x1b1Z11Z2BBCJ64K7I8CICy1Q18RA581Uv1OC6OBQ2K5KAAEU8Q7.aEsUDFL6B5j19H60A24G2ECE2A7C4O2.i9" +
+            "-VA5E105A346E107G0A9D357F113X18J7Z1I5Gg1G.uMW918Ci166E2ACIf1c1Rc1Z15370TW1H8D034B3BA5F.su2mOHJ0L7F499DP7Z11RLD60GZ13L9N0KFDVB9984IB67EK6ACKAEEe16M3Ka1" +
+            "E9e1SEO3O8CM4AR.iw2mRE84LR5HJVE9LL03KAEM2Ci1ML.uo2-KACC38AE545BB76935BB6.ha1pC690RK384E58VE4839p1HFF1f18KU38h1OF2b1Y18Y1AIs14I9.mW1yBMj1D53Fp1HHDF097Z" +
+            "15BBT15C2CDS420K88186A85S2U167A4EMI8.yLiIM3CEG2AAJKi1EO5UDu1d1u1349E28HSJ0LCF6360CVy1944ADDd1x1Jv17H7DL9358T2R1765927779O96BI5GDE72DK0QBMJCBQZ1o190.jU" +
+            "tm1e14U3Q98B4H_1Bl27l10P848g16I6.jf1bo1u21QGK75959r22N6.bk1ni1a126A2OAAI2C7OX1479Fj15P0A8j15F608.z_1zi1C4i27M2C9x20J4.pi2Xk148o17O4TBR2.nl2zj1E6q1D.fc" +
+            "3Zn1C8c13Y1B69b11P6.mm3zq10f3_W700g3ICa17U8S7U8w14y1Do5Fw16s23m15i3C48l46F8r144AEE3Aj2I-22U5a2CG878r1Ap36t1M5MS7Y24G7W12g2GU2087866Q4C5s18s12g2EU1S2S3" +
+            "s14u13o30i1AQ3k1AW1JK6O7o17s16s27A8NEN2B8BMy25K587S0k28K3Q2IEG7M3Q2G7g27OGK7S2Y1BQ2g1Ak28UA6A38NU0828GG485G88s1QKEC6K0q2QC377R9F4F1R9951707A5V5Z1L37ID" +
+            "W19ST672HEN19NDP3LDh3HF7Z4167U3Y1BL5X12R51FO547O7i11a3HY37e2DUFy2Ii2Co10w27C8S6q12Y6KNE06r33582GA4-18m1CI8W4Co18o1Ca1C68L488E8-1Ee1MO0A7O008A8M167O1o1" +
+            "6M0A7M6i3GSCG3K2QFO488K4Q087G8a22i13MBw24Y3GG6MIK385I3K0SBM668e1Ag16m1EI1W1CI0I428I6s18c13G329SBO1UBK0Y1Cu19e10GL0319Z1B27O037JFG5O1M4IGOCGGg28GGE8g2M" +
+            "m20E6AEGFI3w22W15w16K1-1W1S7e1Hc11g16UCc14e1FM0c19O1M2SCI2e13a12a13e18m246IC547EFI3m34m11E537C5i19g29M0E6o1Fm13A7c1Bo33W2BE517Z1VP1B7P3b1LBD1HOLc1189d" +
+            "37H939HDQ7A7g1De3HA9w13I7u14.kK-L46G0I6D92151.kK-LK160J79238.h1WM8D8V6337P397911DN759b17VF1X1B053X105F519NRL5RBFh110AEG066EIG6M8EC6EKA8I2g1a13QASCCa1I" +
+            "KY1E0C9K2.YNuDj700m45G6E388AQ0m1DOCI2E36948W15A4CX1DX153FGDU11a1f2W1h1310D.qFuD0d1N007z4i2Z1H9AVA7CFA937A0ABE880W14I7QA40ISK2EO5O1Q7AHk1BM9KE5G68GAC2S" +
+            "367Y156579475D6F.yTW5t1x1P0HDD135D078H957T4NGD0780A94BM74DIB26CA0Ai186COCAAa1O36GC9C4a1BUVDH29G04335MRW2N.mQw780644507B5835B34F01A.oUa70b1LTH0_1OLS466" +
+            "CKLA0.cLJz10J7326c1CKEC720O86E3U4C8ABAX1LZ1.WJL8B0BH05BB26O6641.qBqQH8b1a1486344A0I1U359A717F7.WEkQA52D73V576186C.uBsSG6C1C725C327A5844133435327A7753B" +
+            "F14AJC99LE6228986A7086.oCqQ5114792532DA4EA6MB.yCcQ1678EEA7A339.nc1u6G20FH13266.eJc2FE58P572FOD65CLK06NGC6CSE2EF6162E043K004A42684GBC2KQ1C36C004A01F2DA" +
+            "76V35905BC1A94783CLb1X1T3D4";
+    }
+
+    // ======================================================================
     // Venster: DX-cluster (spots van DXSummit.fi)
     // ======================================================================
     internal class DxSpot
@@ -1885,6 +2680,8 @@ namespace SdrTwente
         public string Spotter = "";
         public string Country = "";
         public string Info = "";
+        // plaats volgens DXSummit (schatting per land of regio); NaN = onbekend
+        public double DxLat = double.NaN, DxLon = double.NaN, DeLat = double.NaN, DeLon = double.NaN;
     }
 
     public class DxClusterView : UserControl
@@ -1986,6 +2783,25 @@ namespace SdrTwente
                 var sp = Selected();
                 if (sp != null) { try { Clipboard.SetText(sp.Dx); } catch (Exception) { } }
             });
+            menu.Items.Add(new ToolStripSeparator());
+            var miDx = menu.Items.Add("", null, (s, e) =>
+            {
+                var sp = Selected();
+                if (sp != null) _main.ShowDistance(sp.Dx, sp.Country, sp.DxLat, sp.DxLon);
+            });
+            var miDe = menu.Items.Add("", null, (s, e) =>
+            {
+                var sp = Selected();
+                if (sp != null) _main.ShowDistance(sp.Spotter, "", sp.DeLat, sp.DeLon);
+            });
+            menu.Opening += (s, e) =>
+            {
+                var sp = Selected();
+                miDx.Text = Lang.T("Afstand in km tot ", "Distance in km to ") + (sp != null ? QrzForm.CleanCall(sp.Dx) : "DX");
+                miDe.Text = Lang.T("Afstand in km tot spotter ", "Distance in km to spotter ") + (sp != null ? QrzForm.CleanCall(sp.Spotter) : "");
+                miDx.Enabled = sp != null && !double.IsNaN(sp.DxLat);
+                miDe.Enabled = sp != null && !double.IsNaN(sp.DeLat);
+            };
             _grid.ContextMenuStrip = menu;
 
             Controls.Add(_grid);
@@ -2044,6 +2860,8 @@ namespace SdrTwente
                         if (d.TryGetValue("de_call", out v) && v != null) sp.Spotter = v.ToString();
                         if (d.TryGetValue("dx_country", out v) && v != null) sp.Country = v.ToString();
                         if (d.TryGetValue("info", out v) && v != null) sp.Info = v.ToString();
+                        ReadPlace(d, "dx_latitude", "dx_longitude", out sp.DxLat, out sp.DxLon);
+                        ReadPlace(d, "de_latitude", "de_longitude", out sp.DeLat, out sp.DeLon);
                         DateTime t;
                         if (d.TryGetValue("time", out v) && v != null &&
                             DateTime.TryParse(v.ToString(), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out t))
@@ -2093,6 +2911,19 @@ namespace SdrTwente
             if (col < 0 || col >= _grid.Columns.Count) return false;
             string n = _grid.Columns[col].Name;
             return n == "dx" || n == "de";
+        }
+
+        // Let op: DXSummit geeft de lengtegraad met west als plus; hier omgekeerd naar oost = plus.
+        private static void ReadPlace(Dictionary<string, object> d, string latName, string lonName, out double lat, out double lon)
+        {
+            lat = double.NaN; lon = double.NaN;
+            object a, b;
+            if (!d.TryGetValue(latName, out a) || !d.TryGetValue(lonName, out b) || a == null || b == null) return;
+            double la, lo;
+            if (!double.TryParse(Convert.ToString(a, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out la)) return;
+            if (!double.TryParse(Convert.ToString(b, CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out lo)) return;
+            if ((la == 0 && lo == 0) || Math.Abs(la) > 90 || Math.Abs(lo) > 180) return;   // onbekend
+            lat = la; lon = -lo;
         }
 
         private DxSpot Selected()
@@ -3267,6 +4098,40 @@ namespace SdrTwente
             }
             _qrzForm.Lookup(call, false);
         }
+
+        private DistanceForm _distForm;
+        private Label _lblHome;
+
+        public void ShowDistance(string call, string country, double lat, double lon)
+        {
+            if (double.IsNaN(lat) || double.IsNaN(lon)) return;
+            if (!HomeLocation.IsSet && !AskHome()) return;
+            if (_distForm == null || _distForm.IsDisposed)
+            {
+                _distForm = new DistanceForm(Icon);
+                _distForm.FormClosed += (s, e) => { _distForm = null; };
+                _distForm.HomeChanged += (s, e) => UpdateHomeLabel();
+            }
+            // alleen van WebSDR Twente is de plaats bekend; de dongel staat bij de gebruiker zelf
+            _distForm.ShowStation(QrzForm.CleanCall(call), country, lat, lon, !_usbMode && IsDefaultSdr, 52.239, 6.857, "WebSDR Twente");
+            if (!_distForm.Visible) _distForm.Show();
+            if (_distForm.WindowState == FormWindowState.Minimized) _distForm.WindowState = FormWindowState.Normal;
+            _distForm.Activate();
+        }
+
+        private bool AskHome()
+        {
+            using (var f = new LocationForm(Icon))
+                if (f.ShowDialog(this) != DialogResult.OK) return false;
+            UpdateHomeLabel();
+            return true;
+        }
+
+        private void UpdateHomeLabel()
+        {
+            if (_lblHome != null) _lblHome.Text = HomeLocation.Text;
+        }
+
         private ToolForm _sstvForm;
         private ToolForm _ft8Form;
         private ToolForm _cwForm;
@@ -4175,6 +5040,14 @@ namespace SdrTwente
                 Width = 284, Height = 40, ForeColor = Color.FromArgb(150, 190, 255), Margin = new Padding(0, 12, 0, 0),
             });
             oPanel = MakeColumn(oTab);
+            oPanel.Controls.Add(MakeHeader(Lang.T("Jouw plaats (voor afstand in km)", "Your place (for distance in km)")));
+            _lblHome = new Label { Text = HomeLocation.Text, Width = 284, Height = 20, AutoEllipsis = true, ForeColor = Color.Gainsboro, Margin = new Padding(3, 2, 0, 2) };
+            oPanel.Controls.Add(_lblHome);
+            var btnPlace = MakeButton(Lang.T("Plaats wijzigen", "Change place"), 284);
+            btnPlace.Margin = new Padding(0, 0, 0, 10);
+            btnPlace.Click += (s, e) => AskHome();
+            _tips.SetToolTip(btnPlace, Lang.T("Rechtsklik op een spot in het DX-cluster om de afstand tot dat station te zien.", "Right-click a spot in the DX cluster to see the distance to that station."));
+            oPanel.Controls.Add(btnPlace);
             oPanel.Controls.Add(new Label
             {
                 Text = Lang.T("Sneltoetsen:\nF1  help\nF2  station loggen\nF3  logboek openen\nF4  SSTV-venster\nF5  FT8/FT4-venster\nF6  CW-decoder\nF7  Weerfax\nF8  RTTY-decoder\nF9  packetradio\nCtrl+S  opslaan in geheugen\nEsc  opslaan annuleren", "Keyboard shortcuts:\nF1  help\nF2  log station\nF3  open logbook\nF4  SSTV window\nF5  FT8/FT4 window\nF6  CW decoder\nF7  weather fax\nF8  RTTY decoder\nF9  packet radio\nCtrl+S  store in memory\nEsc  cancel storing"),

@@ -3,6 +3,18 @@
 Zet bovenaan een blok `## <versie>` voor elke nieuwe versie. De tekst onder dat kopje komt
 automatisch op de downloadpagina en in de updatemelding van het programma.
 
+## 1.0.1.21
+- Nieuw: **afstand in km**. Rechtsklik in het DX-cluster op een spot en kies *Afstand in km*. Er opent een venster met een **wereldbol** die laat zien hoe ver het station hemelsbreed van je af is, en in welke richting. Het kan voor het DX-station en voor de spotter. Luister je via WebSDR Twente, dan zie je ook de afstand tot die ontvanger.
+- De wereldbol kun je draaien door te slepen en vergroten met het muiswiel.
+- De eerste keer vraagt het programma waar je bent: kies een plaats uit de lijst of vul je locator in (bijvoorbeeld JO32). Wijzigen kan in het tabblad **Opties**. Je plaats blijft op je eigen computer.
+- De plaats van een station is een schatting per land of regio. Bij grote landen kan dat honderden kilometers schelen.
+
+### English
+- New: **distance in km**. Right-click a spot in the DX cluster and choose *Distance in km*. A window opens with a **globe** that shows how far the station is from you as the crow flies, and in which direction. It works for the DX station and for the spotter. If you listen via WebSDR Twente, you also see the distance to that receiver.
+- Drag the globe to turn it and use the mouse wheel to zoom.
+- The first time, the program asks where you are: choose a place from the list or enter your locator (for example JO32). You can change it in the **Options** tab. Your place stays on your own computer.
+- The place of a station is an estimate per country or region. In large countries it can be hundreds of kilometres off.
+
 ## 1.0.1.20
 - Nieuw: **packetradio op HF**. Met de knop **Packetradio (F9)** naast de RTTY-decoder open je een venster dat packetradio (AX.25, 300 baud) meeleest: bakens, mailboxen en APRS. Er zijn knoppen voor bekende frequenties op 80, 30 en 20 meter. Precies afstemmen hoeft niet: het programma luistert naar alle tonen tegelijk. Dubbelklik op een regel om het station te loggen.
 - Log je een station vanuit een decodervenster terwijl de ontvanger op LSB staat, dan klopt de frequentie nu ook.
