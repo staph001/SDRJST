@@ -30,7 +30,7 @@ namespace SdrTwente
     internal static class AppInfo
     {
         public const string Name = "SDR Template Jan Staphorst";
-        public const string Version = "1.0.1.21";
+        public const string Version = "1.0.1.22";
         public const string Website = "https://www.sdrtemplate.nl";
         public static string Title { get { return Name + " " + Version; } }
     }
@@ -1538,6 +1538,10 @@ namespace SdrTwente
             Lang.T("- Stapgrootte: kies naast de knop hoe groot een stap is (10 Hz tot 100 kHz). Met < en > ga je \u00E9\u00E9n stap.", "- Step size: choose next to the knob how large one step is (10 Hz to 100 kHz). With < and > you move one step."),
             Lang.T("- Tabblad Frequentie: typ een frequentie in kHz en druk op Enter of Afstemmen. Daar staan ook snelle stappen en voorkeuzezenders.", "- Frequency tab: type a frequency in kHz and press Enter or Tune. You will also find quick steps and preset stations there."),
             Lang.T("- Modulatie: kies AM, AM-sync, LSB, USB, CW of FM.", "- Modulation: choose AM, AM-sync, LSB, USB, CW or FM."),
+            "",
+            Lang.T("# Volume", "# Volume"),
+            Lang.T("- Met de schuif \"Volume\", onder de knoppen RTTY-decoder en Packetradio, zet je het geluid zachter of harder. Helemaal links is uit, helemaal rechts is de volle geluidssterkte. Het programma onthoudt de stand.", "- With the \"Volume\" slider, below the RTTY decoder and Packet radio buttons, you turn the sound down or up. Far left is off, far right is the full sound level. The program remembers the setting."),
+            Lang.T("- Een opname en de decoders krijgen altijd de volle geluidssterkte, ook als je het volume zachter zet.", "- A recording and the decoders always get the full sound level, even if you turn the volume down."),
             "",
             "# Squelch",
             Lang.T("- Met de schuif \"Squelch\" stel je in vanaf welke signaalsterkte je geluid hoort: helemaal links is uit, daarna S1 t/m S9 en S9+10 t/m S9+40.", "- With the \"Squelch\" slider you set the signal strength from which you hear sound: far left is off, then S1 to S9 and S9+10 to S9+40."),
@@ -4053,6 +4057,8 @@ namespace SdrTwente
         private NumericUpDown _numCropBottom;
         private TrackBar _trkSquelch;
         private Label _lblSquelch;
+        private TrackBar _trkVolume;
+        private Label _lblVolume;
         private Button _btnRec;
         private int _squelchLevel;          // 0 = uit, 1..9 = S1..S9, 10..13 = S9+10..S9+40
         private bool _squelchOpen = true;   // geluid komt door (melding van de pagina)
@@ -4847,6 +4853,40 @@ namespace SdrTwente
             digiRow3.Controls.Add(btnRtty);
             digiRow3.Controls.Add(btnPacket);
             top.Controls.Add(digiRow3);
+
+            // volumeschuif, onder de RTTY- en packetknop
+            var volRow = new FlowLayoutPanel { Width = 290, Height = 32, Margin = new Padding(0, 2, 0, 0), WrapContents = false };
+            volRow.Controls.Add(new Label
+            {
+                Text = "Volume", Width = 58, Height = 28,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                ForeColor = Color.Gainsboro, Margin = Padding.Empty,
+            });
+            _trkVolume = new TrackBar
+            {
+                Minimum = 0, Maximum = 100, Value = 100, TickFrequency = 10, SmallChange = 5, LargeChange = 10,
+                AutoSize = false, Width = 160, Height = 30,
+                BackColor = BgDark, Margin = Padding.Empty,
+            };
+            _lblVolume = new Label
+            {
+                Width = 70, Height = 28,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Font = new Font("Consolas", 10f, FontStyle.Bold),
+                BackColor = Color.Black, Margin = new Padding(2, 1, 0, 0),
+            };
+            // hooguit elke 60 ms doorgeven, zodat het geluid tijdens het slepen meeloopt
+            var volDelay = new Timer { Interval = 60 };
+            volDelay.Tick += async (s, e) => { volDelay.Stop(); await ApplyVolumeAsync(); };
+            _trkVolume.ValueChanged += (s, e) => { UpdateVolumeLabel(); volDelay.Start(); };
+            string volTip = Lang.T("Volume van de ontvanger. Opnamen en decoders houden altijd de volle geluidssterkte.", "Volume of the receiver. Recordings and decoders always keep the full sound level.");
+            _tips.SetToolTip(_trkVolume, volTip);
+            _tips.SetToolTip(_lblVolume, volTip);
+            volRow.Controls.Add(_trkVolume);
+            volRow.Controls.Add(_lblVolume);
+            top.Controls.Add(volRow);
+            UpdateVolumeLabel();
             UpdateSquelchLabel();
             UpdateRecButton();
 
@@ -5499,6 +5539,7 @@ namespace SdrTwente
                             : Lang.T("Kon de WebSDR niet bereiken (", "Could not reach the WebSDR (") + e.WebErrorStatus + Lang.T("). Controleer je internetverbinding.", "). Check your internet connection."));
                     if (_pageLoaded)
                     {
+                        await ApplyVolumeAsync();
                         // de waterval wordt pas na het laden opgebouwd: een paar keer bijsnijden
                         await Task.Delay(1500);
                         await ApplyCropAsync();
@@ -5771,6 +5812,21 @@ namespace SdrTwente
             }
             _squelchOpen = v != "0";
             UpdateSquelchLabel();
+        }
+
+        private void UpdateVolumeLabel()
+        {
+            int v = _trkVolume.Value;
+            _lblVolume.Text = v == 0 ? Lang.T("Uit", "Off") : v + "%";
+            _lblVolume.ForeColor = v == 0 ? Color.FromArgb(150, 150, 150) : Color.FromArgb(80, 255, 120);
+        }
+
+        // Kwadratisch: zo klinkt de helft van de schuif ook ongeveer half zo hard
+        private async Task ApplyVolumeAsync()
+        {
+            if (!_receiverOn || !_pageLoaded) return;   // wordt toegepast zodra de pagina geladen is
+            double g = _trkVolume.Value / 100.0;
+            await RunJsAsync("window.__sdrVolume ? window.__sdrVolume(" + (g * g).ToString("0.####", Inv) + ") : 'noscript'");
         }
 
         private async Task ApplySquelchAsync(bool quiet)
@@ -6766,6 +6822,8 @@ namespace SdrTwente
                     int th;
                     if (parts.Length >= 10 && int.TryParse(parts[9], out th) && th >= TabsMin) _tabsHeight = th;
                     if (parts.Length >= 11 && int.TryParse(parts[10], out th) && th >= TabsMin) _tabsHeightSmall = th;
+                    int vol;
+                    if (parts.Length >= 12 && int.TryParse(parts[11], out vol)) _trkVolume.Value = Math.Max(0, Math.Min(100, vol));
                 }
             }
             catch (Exception) { }
@@ -6778,7 +6836,7 @@ namespace SdrTwente
             {
                 Directory.CreateDirectory(Util.DataDir);
                 File.WriteAllText(SettingsFile,
-                    FreqString() + ";" + _currentMode + ";" + (_chkMute.Checked ? "1" : "0") + ";" + _cmbStep.SelectedIndex + ";" + (_chkCrop.Checked ? "1" : "0") + ";" + (_squelchLevel > 0 ? "1" : "0") + ";" + (int)_numCropTop.Value + ";" + (int)_numCropBottom.Value + ";" + _squelchLevel + ";" + _tabsHeight + ";" + _tabsHeightSmall);
+                    FreqString() + ";" + _currentMode + ";" + (_chkMute.Checked ? "1" : "0") + ";" + _cmbStep.SelectedIndex + ";" + (_chkCrop.Checked ? "1" : "0") + ";" + (_squelchLevel > 0 ? "1" : "0") + ";" + (int)_numCropTop.Value + ";" + (int)_numCropBottom.Value + ";" + _squelchLevel + ";" + _tabsHeight + ";" + _tabsHeightSmall + ";" + _trkVolume.Value);
             }
             catch (Exception) { }
         }

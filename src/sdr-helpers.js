@@ -119,7 +119,23 @@
   var AUDIO = { n1: false, f1: 1000, q1: 10, n2: false, f2: 2000, q2: 10, auto: false };
   var autoHz = 0;
 
-  function anyOn() { return !!(AUDIO.n1 || AUDIO.n2 || (AUDIO.auto && autoHz) || SQ.thr !== null); }
+  function anyOn() { return !!(AUDIO.n1 || AUDIO.n2 || (AUDIO.auto && autoHz) || SQ.thr !== null || VOL < 1); }
+
+  // Volumeschuif van het programma (0..1). Zit na de aftap voor de opname, dus een
+  // opname en de decoders houden altijd de volle geluidssterkte.
+  var VOL = 1;
+  function volGain(t) {
+    try { t.vol.gain.setTargetAtTime(VOL, t.ctx.currentTime, 0.02); } catch (e) { t.vol.gain.value = VOL; }
+  }
+  window.__sdrVolume = function (v) {
+    try {
+      v = +v;
+      if (isNaN(v)) return 'err:nan';
+      VOL = Math.max(0, Math.min(1, v));
+      taps.forEach(function (t) { volGain(t); route(t); });
+      return taps.length ? 'ok' : 'notap';
+    } catch (e) { return 'err:' + e; }
+  };
 
   // ------------------------------------------------------------------
   // Eigen squelch met instelbare drempel (schuif in het programma)
@@ -228,6 +244,8 @@
     t.sq = mark(ctx.createGain());
     var chain = [t.input, t.n1, t.n2, t.na, t.sq, t.out];
     for (i = 0; i + 1 < chain.length; i++) oc.call(chain[i], chain[i + 1]);
+    t.vol = mark(ctx.createGain()); t.vol.gain.value = VOL;
+    oc.call(t.out, t.vol);
     t.analyser = mark(ctx.createAnalyser()); t.analyser.fftSize = 8192; t.analyser.smoothingTimeConstant = 0.6;
     oc.call(t.input, t.analyser);
     t.sources = [];          // knooppunten van de pagina die naar de luidspreker gaan
@@ -257,11 +275,11 @@
     var want = anyOn(), dest = t.ctx.destination;
     if (want === t.routed) return;
     if (want) {
-      oc.call(t.out, dest);
+      oc.call(t.vol, dest);
       t.sources.forEach(function (n) { tryDisc(n, dest); });
     } else {
       t.sources.forEach(function (n) { try { oc.call(n, dest); } catch (e) { } });
-      tryDisc(t.out, dest);
+      tryDisc(t.vol, dest);
     }
     t.routed = want;
   }
@@ -276,7 +294,7 @@
           if (t.sources.indexOf(this) < 0) t.sources.push(this);
           oc.call(this, t.input);                       // aftap voor decoders en opname
           if (!t.routed) return oc.apply(this, arguments);   // filters uit: rechtstreeks
-          return dest;                                  // filters aan: via de keten (t.out)
+          return dest;                                  // filters aan: via de keten (t.vol)
         } catch (e) { }
       }
       return oc.apply(this, arguments);

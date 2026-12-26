@@ -3,6 +3,14 @@
 Zet bovenaan een blok `## <versie>` voor elke nieuwe versie. De tekst onder dat kopje komt
 automatisch op de downloadpagina en in de updatemelding van het programma.
 
+## 1.0.1.22
+- Nieuw: een **volumeschuif** onder de knoppen **RTTY-decoder** en **Packetradio**. Daarmee zet je het geluid van de ontvanger zachter of harder; het programma onthoudt de stand.
+- Opnamen en decoders houden altijd de volle geluidssterkte, ook als je het volume zachter zet.
+
+### English
+- New: a **volume slider** below the **RTTY decoder** and **Packet radio** buttons. Use it to turn the sound of the receiver down or up; the program remembers the setting.
+- Recordings and decoders always keep the full sound level, even if you turn the volume down.
+
 ## 1.0.1.21
 - Nieuw: **afstand in km**. Rechtsklik in het DX-cluster op een spot en kies *Afstand in km*. Er opent een venster met een **wereldbol** die laat zien hoe ver het station hemelsbreed van je af is, en in welke richting. Het kan voor het DX-station en voor de spotter. Luister je via WebSDR Twente, dan zie je ook de afstand tot die ontvanger.
 - De wereldbol kun je draaien door te slepen en vergroten met het muiswiel.
