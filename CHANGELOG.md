@@ -3,6 +3,12 @@
 Zet bovenaan een blok `## <versie>` voor elke nieuwe versie. De tekst onder dat kopje komt
 automatisch op de downloadpagina en in de updatemelding van het programma.
 
+## 1.0.1.23
+- Opgelost: het geluid viel weg zodra je de **volumeschuif** onder 100% zette. Dezelfde fout kon ook de squelch, het notch-filter en opnamen stil maken.
+
+### English
+- Fixed: the sound disappeared as soon as you moved the **volume slider** below 100%. The same fault could also silence the squelch, the notch filter and recordings.
+
 ## 1.0.1.22
 - Nieuw: een **volumeschuif** onder de knoppen **RTTY-decoder** en **Packetradio**. Daarmee zet je het geluid van de ontvanger zachter of harder; het programma onthoudt de stand.
 - Opnamen en decoders houden altijd de volle geluidssterkte, ook als je het volume zachter zet.

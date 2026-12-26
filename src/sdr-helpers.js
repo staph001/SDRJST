@@ -100,8 +100,9 @@
 
   // bewerkt geluid (zoals je het hoort) -> opname
   function onRec(ev) {
-    if (!rec) return;
     var b = ev.inputBuffer, n = b.length;
+    for (var k = 0; k < taps.length; k++) if (taps[k].recProc === ev.target) heal(taps[k], b);
+    if (!rec) return;
     var L = b.getChannelData(0), R = b.numberOfChannels > 1 ? b.getChannelData(1) : L;
     var pcm = toPcm(L, R, n);
     if (rec.enc) {
@@ -186,13 +187,42 @@
     } catch (e) { return 'err:' + e; }
   };
 
-  function applyAudio(t) {
-    var A = AUDIO, now = t.ctx.currentTime, ny = t.ctx.sampleRate / 2 - 50;
-    function setv(p, v) { try { p.setTargetAtTime(v, now, 0.02); } catch (e) { p.value = v; } }
-    t.n1.type = A.n1 ? 'notch' : 'allpass'; setv(t.n1.frequency, Math.min(ny, A.f1 || 1000)); setv(t.n1.Q, A.q1 || 10);
-    t.n2.type = A.n2 ? 'notch' : 'allpass'; setv(t.n2.frequency, Math.min(ny, A.f2 || 2000)); setv(t.n2.Q, A.q2 || 10);
-    var au = A.auto && autoHz > 0;
-    t.na.type = au ? 'notch' : 'allpass'; if (au) setv(t.na.frequency, Math.min(ny, autoHz)); setv(t.na.Q, 12);
+  // Alleen filters die aan staan zitten in de keten, steeds als nieuw knooppunt.
+  // Reden: de WebSDR-pagina geeft bij het starten soms ongeldige waarden (NaN). Een
+  // BiquadFilter onthoudt die en geeft daarna alleen nog stilte; een GainNode niet.
+  function applyAudio(t, fresh) {
+    var A = AUDIO, ctx = t.ctx, ny = ctx.sampleRate / 2 - 50, want = [];
+    if (A.n1) want.push({ k: 'n1', f: A.f1 || 1000, q: A.q1 || 10 });
+    if (A.n2) want.push({ k: 'n2', f: A.f2 || 2000, q: A.q2 || 10 });
+    if (A.auto && autoHz > 0) want.push({ k: 'na', f: autoHz, q: 12 });
+    var key = want.map(function (w) { return w.k; }).join();
+    if (fresh || key !== t.fkey) {
+      [t.input].concat(t.filters).forEach(function (n, i, all) { tryDisc(n, all[i + 1] || t.sq); });
+      t.filters = want.map(function (w) {
+        var b = mark(ctx.createBiquadFilter());
+        b.type = 'notch'; b.frequency.value = Math.min(ny, w.f); b.Q.value = w.q;
+        return b;
+      });
+      [t.input].concat(t.filters).forEach(function (n, i, all) { oc.call(n, all[i + 1] || t.sq); });
+      t.fkey = key;
+      return;
+    }
+    want.forEach(function (w, i) {
+      var b = t.filters[i];
+      try {
+        b.frequency.setTargetAtTime(Math.min(ny, w.f), ctx.currentTime, 0.02);
+        b.Q.setTargetAtTime(w.q, ctx.currentTime, 0.02);
+      } catch (e) { b.frequency.value = Math.min(ny, w.f); b.Q.value = w.q; }
+    });
+  }
+
+  // vastgelopen filters (NaN aan de uitgang) vervangen door nieuwe
+  function heal(t, b) {
+    if (!t || !t.filters.length || !isNaN(b.getChannelData(0)[b.length - 1])) return;
+    var now = Date.now();
+    if (now - t.healed < 300) return;
+    t.healed = now;
+    applyAudio(t, true);
   }
 
   window.__sdrAudio = function (cfg) {
@@ -237,13 +267,11 @@
   function tap(ctx) {
     for (var i = 0; i < taps.length; i++) if (taps[i].ctx === ctx) return taps[i];
     var t = { ctx: ctx, input: mark(ctx.createGain()), out: mark(ctx.createGain()) };
-    // keten: notch 1 -> notch 2 -> automatische notch -> squelch-poort
-    t.n1 = mark(ctx.createBiquadFilter()); t.n1.type = 'allpass';
-    t.n2 = mark(ctx.createBiquadFilter()); t.n2.type = 'allpass';
-    t.na = mark(ctx.createBiquadFilter()); t.na.type = 'allpass';
+    // keten: input -> (notch-filters die aan staan) -> squelch-poort -> out -> volume
     t.sq = mark(ctx.createGain());
-    var chain = [t.input, t.n1, t.n2, t.na, t.sq, t.out];
-    for (i = 0; i + 1 < chain.length; i++) oc.call(chain[i], chain[i + 1]);
+    t.filters = []; t.fkey = ''; t.healed = 0;
+    oc.call(t.input, t.sq);
+    oc.call(t.sq, t.out);
     t.vol = mark(ctx.createGain()); t.vol.gain.value = VOL;
     oc.call(t.out, t.vol);
     t.analyser = mark(ctx.createAnalyser()); t.analyser.fftSize = 8192; t.analyser.smoothingTimeConstant = 0.6;
