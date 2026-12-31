@@ -1,0 +1,14 @@
+{
+  "versie": 1,
+  "kaart": {
+    "aan": true,
+    "url": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    "bron": "© OpenStreetMap-bijdragers",
+    "bronlink": "https://www.openstreetmap.org/copyright",
+    "maxzoom": 19
+  },
+  "zoeker": {
+    "aan": true,
+    "url": "https://nominatim.openstreetmap.org/search"
+  }
+}
